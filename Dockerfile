@@ -26,7 +26,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 # uv の Python は glibc と libgcc_s に動的リンクするので、それらを持つ cc を使う。
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2 AS runner
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS runner
 
 LABEL org.opencontainers.image.source="https://github.com/msageha/tplink-deco-be85-api" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
