@@ -117,6 +117,6 @@ repos:
         # language: node により prek が node と依存を隔離環境へ自前インストールする
         language: node
         additional_dependencies:
-          ["@commitlint/cli@21.2.4", "@commitlint/config-conventional@21.2.4"]
+          ["@commitlint/cli@21.3.0", "@commitlint/config-conventional@21.3.0"]
         entry: commitlint --edit
         stages: [commit-msg]
