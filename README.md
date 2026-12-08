@@ -401,7 +401,8 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 `renovate.json` で以下を Renovate に任せています。
 
 - `pyproject.toml` の依存バージョンと `uv.lock` の更新、`uv.lock` の週次再解決 (`lockFileMaintenance`)。
-- `mise.toml` のバージョン bump と、それに伴う `mise.lock` と `.mise/locks/` (pyright の依存の lock) の更新 (同じ PR で行われる)。
+- `mise.toml` のバージョン bump と、それに伴う `mise.lock` と `.mise/locks/` (pyright の依存の lock) の更新 (同じ PR で行われる)、
+  `mise.lock` の週次再解決 (`lockFileMaintenance`)。
   `.mise/locks/` の `package.json` は mise lock の生成物なので、npm manager の対象から外しています
   (npm manager が別に更新すると、`mise.toml` の pin や `aube-lock.yaml` とずれるため)。
 - `.pre-commit-config.yaml` の hook `rev` と、`language: node` の hook の `additional_dependencies`。

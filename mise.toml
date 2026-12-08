@@ -173,3 +173,7 @@ prek install
 
 [settings]
 lockfile = true
+# Renovate の minimumReleaseAge と揃え、mise lock が版を解決するときに公開から 7 日未満の版を使わない。
+# 対象は版を固定しない指定 (node = "26" 等) と npm: backend の tool (pyright) の推移的な依存で、exact version の指定には効かない。
+# lockFileMaintenance (mise lock --bump) には Renovate の minimumReleaseAge がかからないので、mise に守らせる
+minimum_release_age = "7d"
