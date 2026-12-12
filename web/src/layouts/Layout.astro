@@ -1,0 +1,58 @@
+---
+import "@/styles/global.css";
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+
+const pages = [
+  { path: "", label: "概況" },
+  { path: "clients/", label: "クライアント" },
+  { path: "wireless/", label: "Wi-Fi" },
+  { path: "system/", label: "システム" },
+  { path: "operations/", label: "API 操作" },
+];
+const base = `${import.meta.env.BASE_URL.replace(/\/$/u, "")}/`;
+const current = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <title>{title} | Deco BE85</title>
+  </head>
+  <body class="min-h-screen bg-slate-50 text-slate-900">
+    <header class="border-slate-200 border-b bg-white">
+      <nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+        <span class="font-semibold">Deco BE85</span>
+        <ul class="flex flex-wrap gap-4 text-sm">
+          {
+            pages.map(({ path, label }) => {
+              const href = `${base}${path}`;
+              return (
+                <li>
+                  <a
+                    aria-current={current === href ? "page" : undefined}
+                    class="text-slate-600 hover:text-slate-900 aria-[current=page]:font-semibold aria-[current=page]:text-slate-900"
+                    href={href}
+                  >
+                    {label}
+                  </a>
+                </li>
+              );
+            })
+          }
+        </ul>
+      </nav>
+    </header>
+    <main class="mx-auto max-w-6xl px-4 py-6">
+      <h1 class="mb-4 font-semibold text-xl">{title}</h1>
+      <slot />
+    </main>
+  </body>
+</html>

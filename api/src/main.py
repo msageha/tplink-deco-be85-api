@@ -4,10 +4,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import ValidationError
 
-from api import DecoService, router
+from api import DecoService, WebFiles, router
 from deco import (
     DecoAuthError,
     DecoClient,
@@ -57,6 +57,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(router)
+app.mount("/static", WebFiles(), name="web")
 
 
 @app.exception_handler(RequestValidationError)
@@ -95,5 +96,5 @@ async def deco_error_handler(_: Request, exc: DecoError) -> JSONResponse:
 
 
 @app.get("/", include_in_schema=False)
-async def root() -> dict[str, str]:
-    return {"name": "deco-be85-api", "docs": "/docs"}
+async def root() -> RedirectResponse:
+    return RedirectResponse("/static/")

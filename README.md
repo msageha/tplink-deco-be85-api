@@ -4,7 +4,7 @@
 
 TP-Link Deco BE85 のローカル Web API (Deco アプリが内部で叩いている API) を
 FastAPI + Pydantic でラップした REST サーバーです。ステータス取得や Wi-Fi の
-ON/OFF などをローカルネットワークから操作できます。
+ON/OFF などをローカルネットワークから操作できます。同じサーバーが、これらの操作をブラウザから行う web UI も配信します。
 
 ## セットアップ
 
@@ -12,10 +12,11 @@ ON/OFF などをローカルネットワークから操作できます。
 
 ```bash
 mise trust    # 初回のみ: このディレクトリの mise.toml を信頼する
-mise install  # ツールをインストールし、uv sync と git hooks のセットアップを行う
+mise install  # ツールをインストールし、uv sync・pnpm install と git hooks のセットアップを行う
 ```
 
-`mise install` を実行すると `[hooks] postinstall` により `uv sync --locked --project api` (依存関係を `api/.venv` に入れる) と
+`mise install` を実行すると `[hooks] postinstall` により `uv sync --locked --project api` (依存関係を `api/.venv` に入れる)、
+`pnpm --dir web install --frozen-lockfile` (web UI の依存を `web/node_modules` に入れる) と
 `prek install` (`.git/hooks/pre-commit`・`.git/hooks/pre-push`・`.git/hooks/commit-msg` の登録) が自動実行されます。
 `.pre-commit-config.yaml` の hook 構成が変わったあとの既存 clone では `mise exec -- prek install` を再実行してください。
 
@@ -76,6 +77,7 @@ mise exec -- fnox -c ./fnox.local.toml set TPLINK_EMAIL --provider age
 mise run dev   # PASSWORD と TPLINK_EMAIL を fnox で復号し、uvicorn を --reload 付きで起動する
 ```
 
+- web UI: http://127.0.0.1:8000/ (`/static/` へ redirect)。`mise run build-web` で `web/` をビルドしてから開きます (後述)。
 - Swagger UI: http://127.0.0.1:8000/docs
 - ルーターへのログインは遅延 (最初の API 呼び出し時)。401/403 やログイン画面 (非 JSON)、暗号文の空な
   `{"data": ""}` (Deco の管理画面などほかのクライアントのログインでセッションが無効になったとき) が
@@ -84,17 +86,39 @@ mise run dev   # PASSWORD と TPLINK_EMAIL を fnox で復号し、uvicorn を -
   切れていたら次の呼び出しで張り直します。
 - luci と TMP のクライアントはセッション状態を持つため、それぞれのリクエストはサーバー側の lock で直列化されます。
 
+### web UI
+
+`web/` の Astro + React のページをビルドし、API が `/static/` で配信します。API に認証は無いので、web UI も
+API と同じく、ネットワークの中の誰でも使えます。
+
+| ページ       | 内容                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| 概況         | 回線・CPU / メモリ・Deco の一覧 (`/api/dashboard`)                                       |
+| クライアント | 接続中とブロック中のクライアント (検索・オンラインだけの絞り込み)                        |
+| Wi-Fi        | band ごとの通常 / ゲストの SSID と状態、ON/OFF と SSID・パスワード・SSID の非表示の変更  |
+| システム     | Deco の再起動 (全体・ノードごと)、ファームウェアの更新の確認、システムログ               |
+| API 操作     | `/openapi.json` に載った全 endpoint (luci・TMP の operation と `/api/raw` を含む) の実行 |
+
+実機の設定を変える操作は、何が変わるかを確認のダイアログで示してから送ります。`confirm: true` を求める操作
+(再起動・初期化など) は、ダイアログで承認したときだけ `confirm: true` を付けます。
+
+```bash
+mise run build-web   # web/ をビルドし、api/src/api/static/ に置く (mise run dev の API がそのまま配信する)
+mise run dev-web     # astro dev (http://127.0.0.1:4321/static/)。/api と /openapi.json は mise run dev の API へ proxy する
+```
+
 ### Docker
 
 ```bash
 mise run build-image   # docker build -t deco-be85-api:latest .
-mise run check-image   # build し、ダミーの設定・read-only で起動して /api/health が応答するのを確かめる (CI の image job と同じ)
+mise run check-image   # build し、ダミーの設定・read-only で起動して /api/health と web UI が応答するのを確かめる (CI の image job と同じ)
 mise run run-image     # PASSWORD と TPLINK_EMAIL を fnox で復号し、環境変数を渡して docker run する
 ```
 
 ランナーは shell やパッケージマネージャを持たない distroless (`gcr.io/distroless/cc-debian13:nonroot`) です。
 distroless には Python 3.14 のイメージが無いので、ビルダで uv が配布する Python を入れ、実行時に使わないファイル
-(tcl/tk・pip・ヘッダ等) を除いてからランナーへ写します。
+(tcl/tk・pip・ヘッダ等) を除いてからランナーへ写します。web UI は node の stage でビルドし、ランナーの
+`/app/src/api/static/` へ写します。
 
 - UID 65532 の非 root で動きます。root filesystem を read-only にし、capability をすべて外しても動くので、
   `mise run run-image` はその設定 (`--read-only --cap-drop ALL --security-opt no-new-privileges`) で起動します。
@@ -336,9 +360,16 @@ Python の依存は、`api/pyproject.toml` の `[[tool.uv.index]]` で宣言し�
 URL / checksum を固定しています。CI (`ci.yaml`) もローカルも同じ `mise.lock` からツールを解決するため、
 同じ検証をローカルで再現できます。タスクの一覧は末尾の「[タスク](#タスク)」を参照してください。
 
+web UI (`web/`) は Astro・React・Tailwind CSS で書き、依存は pnpm (`web/pnpm-lock.yaml`) で入れます。lint と整形は biome、
+型検査は `astro check` です。API の TypeScript の型 (`web/src/lib/schema.d.ts`) は、API の OpenAPI から
+`mise run openapi-types` が生成します (追跡しない。`lint-web`・`dev-web` が先に実行する)。
+`web/pnpm-workspace.yaml` で、公開から 7 日未満の版を入れず (`minimumReleaseAge`)、公開元の証明が前の版より弱い版も入れません。
+
 ```bash
 mise run format                          # import の並べ替え + ruff format
 mise run lint                            # ruff check + ruff format --check + lint-imports + ty check + pyright
+mise run format-web                      # web/ の biome による整形
+mise run lint-web                        # web/ の astro check + biome check
 mise run test                            # coverage run -m pytest (並列) + report (オフライン。実機には触れません)
 mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の Run prek step と同じ)
 mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシークレットスキャン (CI の gitleaks job と同じ)
@@ -350,6 +381,8 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   `test` hook が `mise run lint` / `mise run test` を実行するので、手元の `mise run` と同じ検査になります。hook は push する commit ではなく作業ツリーを検査する手元の事前検査で、push した変更の
   最終的な判定は PR の CI が行います。ファイルを書き換える hook (整形・README のタスク一覧の同期等) は commit 時だけに
   実行し、push 時は検査だけを行います (作業ツリーの次の作業のファイルを書き換えないため)。
+  `web/` の変更では、commit 時に `format-web` hook が commit するファイルを biome で整形し、`lint-web` hook が `mise run lint-web` を実行します
+  (web の型は API の OpenAPI から作るので、`api/src/` の変更でも `lint-web` を実行します)。
   ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `api/uv.lock` に一元化しています。
   pyright は npm で配布されるので、`mise.toml` に node と合わせて pin しています。
   main への commit は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
@@ -405,9 +438,12 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   `mise.lock` の週次再解決 (`lockFileMaintenance`)。
   `.mise/locks/` の `package.json` は mise lock の生成物なので、npm manager の対象から外しています
   (npm manager が別に更新すると、`mise.toml` の pin や `aube-lock.yaml` とずれるため)。
+- `web/package.json` の依存と `web/pnpm-lock.yaml` の更新。
 - `.pre-commit-config.yaml` の hook `rev` と、`language: node` の hook の `additional_dependencies`。
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
-- `dprint.json` の plugin URL と checksum (`customManagers`)。
+- `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
+  `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージは Dockerfile manager が別に更新するので、
+  両方の版が揃っているかを更新 PR で確かめます。
 - `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
@@ -437,7 +473,7 @@ required status check の名前になります。
 - `gitleaks`: コミット履歴全体を対象にシークレットスキャンを行います。
 - `verify`: `mise run test` でテストを実行します。
 - `image (amd64)` / `image (arm64)`: 各 arch の runner で `mise run check-image` を実行し、Docker イメージを build して
-  read-only・capability なしで起動し、`/api/health` が応答することを確かめます。
+  read-only・capability なしで起動し、`/api/health` と web UI (`/static/`) が応答することを確かめます。
 
 main への push では実行しません (main は PR 必須で、変更は PR の CI で検証してから merge されます)。
 workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョンをコメントで併記します。
@@ -655,8 +691,9 @@ LED・`upnp`・QoS・HomeShield・Wi-Fi など。分割された応答を含む)
 
 ## 構成
 
-Python のプロジェクトは `api/` の下にあります。`api/src/` 直下をトップレベルパッケージとして解決する virtual プロジェクト (ビルドなし) で、
-Python の mise task は `api/` で実行し、`--app-dir src` / `pythonpath = ["src"]` / `PYTHONPATH=src` で解決します。
+Python のプロジェクトは `api/` の下に、web UI は `web/` の下にあります。`api/src/` 直下をトップレベルパッケージとして解決する
+virtual プロジェクト (ビルドなし) で、Python の mise task は `api/` で実行し、`--app-dir src` / `pythonpath = ["src"]` /
+`PYTHONPATH=src` で解決します。
 
 ```
 api/
@@ -674,9 +711,17 @@ api/
       routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
       models.py        request / response モデル
       service.py       クライアントを lock + worker thread で直列実行する DecoService
+      web.py           web UI の静的ファイルの配信 (キャッシュと埋め込み禁止のヘッダ)
+      static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)
     settings.py      環境変数 (pydantic-settings)
     main.py          FastAPI アプリと、例外 → HTTP status の対応
   tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
+web/
+  astro.config.mjs   base (/static)・CSP・dev server の proxy
+  src/
+    pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)
+    components/      画面と共通の部品 (読み込みの状態の表示・確認のダイアログ)
+    lib/             API の呼び出し・OpenAPI からの操作の一覧・表示の整形
 ```
 
 `deco/` はプロトコル層 (暗号化・ログイン・通信・base64 名の復号)、`api/` は Web 層という
@@ -749,13 +794,19 @@ Deco の公開されていないローカル API をリバースエンジニア�
 
 Build the Docker image deco-be85-api:latest
 
+## `build-web`
+
+- **Usage:** `build-web`
+
+Build the web UI into api/src/api/static, which the API serves at /static/
+
 ## `check-image`
 
 - Depends: build-image
 
 - **Usage:** `check-image`
 
-Build the Docker image and check that it serves /api/health with a read-only root filesystem and no capabilities
+Build the Docker image and check that it serves /api/health and the web UI with a read-only root filesystem and no capabilities
 
 ## `clean`
 
@@ -769,6 +820,14 @@ Remove caches and coverage artifacts
 
 Run the API server with auto-reload on http://127.0.0.1:8000
 
+## `dev-web`
+
+- Depends: openapi-types
+
+- **Usage:** `dev-web`
+
+Run the web UI dev server on http://127.0.0.1:4321/static/ with /api proxied to mise run dev
+
 ## `docs`
 
 - **Usage:** `docs`
@@ -781,11 +840,31 @@ Sync the task list embedded in README.md with mise.toml
 
 Format python sources with ruff and sort imports
 
+## `format-web`
+
+- **Usage:** `format-web`
+
+Format the web UI sources with biome and sort imports and CSS properties
+
 ## `lint`
 
 - **Usage:** `lint`
 
 Check lint and formatting (ruff), layer dependencies (import-linter) and types (ty / pyright)
+
+## `lint-web`
+
+- Depends: openapi-types
+
+- **Usage:** `lint-web`
+
+Type-check, lint and check formatting of the web UI (astro check / biome)
+
+## `openapi-types`
+
+- **Usage:** `openapi-types`
+
+Generate the TypeScript types of the API (web/src/lib/schema.d.ts) from its OpenAPI schema
 
 ## `pre-commit`
 

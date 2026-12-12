@@ -3,3 +3,13 @@
 !api/pyproject.toml
 !api/uv.lock
 !api/.python-version
+# mise run build-web が手元に置いたビルド結果は入れず、web の stage でビルドしたものを使う
+api/src/api/static/
+!web/package.json
+!web/pnpm-lock.yaml
+!web/pnpm-workspace.yaml
+!web/astro.config.mjs
+!web/tsconfig.json
+!web/public/favicon.svg
+!web/src/
+web/src/lib/schema.d.ts
