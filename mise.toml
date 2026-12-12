@@ -1,6 +1,6 @@
 # ツールのバージョンは Renovate (mise manager) が bump し、mise.lock も同じ PR で更新する。
 # latest 指定にしない。手で変更したときは `mise lock` を実行して mise.lock を追従させる。
-# Python 本体は mise ではなく uv が管理する (pyproject.toml の requires-python に従って取得する)。
+# Python 本体は mise ではなく uv が管理する (api/.python-version の minor を取得する)。
 [tools]
 uv = "0.13.10"
 prek = "0.5.12"
@@ -25,10 +25,12 @@ DECO_HOST = "http://172.16.1.1"
 # mise run dev / run-image は fnox exec で復号してアプリに環境変数として渡す (復号できなければ起動しない)。
 
 [tasks.dev]
+dir = "{{config_root}}/api"
 description = "Run the API server with auto-reload on http://127.0.0.1:8000"
 run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- uv run uvicorn main:app --reload --app-dir src --host 127.0.0.1 --port 8000"
 
 [tasks.test]
+dir = "{{config_root}}/api"
 description = "Run pytest under coverage and print the report"
 # 計測は worker・API サーバーのプロセスごとの断片に分かれ、report がまとめて集計する。
 # 中断した実行や、同じ checkout で並行して走る実行 (手動と pre-push の hook 等) の断片を混ぜないよう、
@@ -49,6 +51,7 @@ fi
 """
 
 [tasks.lint]
+dir = "{{config_root}}/api"
 description = "Check lint and formatting (ruff), layer dependencies (import-linter) and types (ty / pyright)"
 # 1 つ目の失敗で止めず、全部の検査の結果を出してから失敗を返す。
 run = """
@@ -70,6 +73,7 @@ description = "Audit GitHub Actions workflows and .pre-commit-config.yaml with z
 run = "zizmor --persona auditor --strict-collection ."
 
 [tasks.format]
+dir = "{{config_root}}/api"
 description = "Format python sources with ruff and sort imports"
 # ruff format は import を並べ替えないので、import の並びの規則 (I) の修正を先に適用する。
 run = [
@@ -88,7 +92,7 @@ run = "docker build -t deco-be85-api:latest ."
 
 [tasks.run-image]
 description = "Run the Docker image on port 8000 with PASSWORD and TPLINK_EMAIL from fnox and the other settings from the environment"
-# -e NAME (値なし) は設定されている変数だけを渡すので、未設定の ACCOUNT / VERIFY_SSL / TIMEOUT / TMP_PORT はアプリ (src/settings.py) の既定値になる
+# -e NAME (値なし) は設定されている変数だけを渡すので、未設定の ACCOUNT / VERIFY_SSL / TIMEOUT / TMP_PORT はアプリ (api/src/settings.py) の既定値になる
 run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT deco-be85-api:latest"
 
 [tasks.check-image]
@@ -113,6 +117,7 @@ fi
 """
 
 [tasks.clean]
+dir = "{{config_root}}/api"
 description = "Remove caches and coverage artifacts"
 run = [
   "find . -name '__pycache__' -type d -prune -exec rm -r {} +",
@@ -163,11 +168,11 @@ exit "${failed}"
 '''
 
 [hooks]
-# uv sync で .venv を用意し、prek install で git hooks (pre-commit / pre-push / commit-msg) を登録する。
+# uv sync で api/.venv を用意し、prek install で git hooks (pre-commit / pre-push / commit-msg) を登録する。
 # --locked: CI (mise install --locked) でもこの hook が走るため、ここで uv.lock を書き換えてしまうと
 # 後続の uv run --locked が pyproject.toml との不整合を検出できなくなる
 postinstall = """
-uv sync --locked
+uv sync --locked --project api
 prek install
 """
 

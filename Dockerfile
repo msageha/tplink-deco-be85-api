@@ -8,7 +8,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_PREFERENCE=only-managed
 
 WORKDIR /app
-COPY .python-version ./
+COPY api/.python-version ./
 # runner で使わないもの (tcl/tk・terminfo・pip 等と、python3.14 が static link しているので不要な libpython の
 # 共有ライブラリ) を消す。インストール先は版と arch を名前に含むので glob で探す (cpython-3.14-linux-* は同じ実体への
 # symlink)。削除はサイズのためだけなので、配布物から対象が無くなっても build を止めない (-f)。
@@ -22,7 +22,7 @@ RUN uv python install \
     done
 
 # package = false の virtual project なので依存だけが /app/.venv に入る。ソースは runner 側で COPY する。
-COPY pyproject.toml uv.lock ./
+COPY api/pyproject.toml api/uv.lock ./
 RUN uv sync --locked --no-dev
 
 # uv の Python は glibc と libgcc_s に動的リンクするので、それらを持つ cc を使う。
@@ -34,7 +34,7 @@ LABEL org.opencontainers.image.source="https://github.com/msageha/tplink-deco-be
 WORKDIR /app
 COPY --from=builder /python /python
 COPY --from=builder /app/.venv /app/.venv
-COPY src /app/src
+COPY api/src /app/src
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH=/app/src \

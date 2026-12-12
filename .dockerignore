@@ -1,5 +1,5 @@
 *
-!src/
-!.python-version
-!pyproject.toml
-!uv.lock
+!api/src/
+!api/pyproject.toml
+!api/uv.lock
+!api/.python-version

@@ -15,7 +15,7 @@ mise trust    # 初回のみ: このディレクトリの mise.toml を信頼す
 mise install  # ツールをインストールし、uv sync と git hooks のセットアップを行う
 ```
 
-`mise install` を実行すると `[hooks] postinstall` により `uv sync --locked` (依存関係を `.venv` に入れる) と
+`mise install` を実行すると `[hooks] postinstall` により `api/` で `uv sync --locked` (依存関係を `api/.venv` に入れる) と
 `prek install` (`.git/hooks/pre-commit`・`.git/hooks/pre-push`・`.git/hooks/commit-msg` の登録) が自動実行されます。
 `.pre-commit-config.yaml` の hook 構成が変わったあとの既存 clone では `mise exec -- prek install` を再実行してください。
 
@@ -326,10 +326,10 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 
 ## 開発
 
-Python は 3.14 以上で、使う minor version は `.python-version` で固定しています。uv は手元・CI・Docker イメージの build の
+Python は 3.14 以上で、使う minor version は `api/.python-version` で固定しています。uv は手元・CI・Docker イメージの build の
 どれでもこのファイルから Python を選びます。Python のツールチェーンは uv (依存関係と Python 本体)、ruff (lint + formatter)、
 ty と pyright (型チェック)、import-linter (層の依存の検査)、pytest で、ruff・ty・pyright は strict に設定しています。
-Python の依存は、`pyproject.toml` の `[[tool.uv.index]]` で宣言した `https://pypi.flatt.tech/simple/` から取得します。
+Python の依存は、`api/pyproject.toml` の `[[tool.uv.index]]` で宣言した `https://pypi.flatt.tech/simple/` から取得します。
 この宣言は `UV_INDEX_URL` やユーザー設定の index より優先されるので、`uv.lock` の取得元は環境によらず同じになります。
 ただし `UV_DEFAULT_INDEX` はこの宣言より優先されるので、設定すると `uv.lock` と食い違います。
 それ以外のツールは `mise.toml` の `[tools]` で exact version に pin し、`mise.lock` でプラットフォームごとの
@@ -350,14 +350,14 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   `test` hook が `mise run lint` / `mise run test` を実行するので、手元の `mise run` と同じ検査になります。hook は push する commit ではなく作業ツリーを検査する手元の事前検査で、push した変更の
   最終的な判定は PR の CI が行います。ファイルを書き換える hook (整形・README のタスク一覧の同期等) は commit 時だけに
   実行し、push 時は検査だけを行います (作業ツリーの次の作業のファイルを書き換えないため)。
-  ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `uv.lock` に一元化しています。
+  ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `api/uv.lock` に一元化しています。
   pyright は npm で配布されるので、`mise.toml` に node と合わせて pin しています。
   main への commit は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
   検証用の `mise run pre-commit` では実行しません (main を checkout したままでも検証できるようにするため)。
-- [import-linter](https://import-linter.readthedocs.io/): `pyproject.toml` の `[tool.importlinter]` の契約で、
+- [import-linter](https://import-linter.readthedocs.io/): `api/pyproject.toml` の `[tool.importlinter]` の契約で、
   `deco` が `api`・`main`・`settings` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
   (fastapi・Crypto・requests) を直接 import できるモジュールを検査します (`mise run lint` の中で実行)。
-  `src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
+  `api/src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
 - [dprint](https://dprint.dev/): json / markdown / toml / yaml / Dockerfile のフォーマッタ (`dprint-fmt` hook)。
   plugin の WASM URL は `dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `.mise/locks/` は対象外。
 - [actionlint](https://github.com/rhysd/actionlint): workflow の静的検査 (`actionlint` hook)。
@@ -400,7 +400,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 `renovate.json` で以下を Renovate に任せています。
 
-- `pyproject.toml` の依存バージョンと `uv.lock` の更新、`uv.lock` の週次再解決 (`lockFileMaintenance`)。
+- `api/pyproject.toml` の依存バージョンと `api/uv.lock` の更新、`api/uv.lock` の週次再解決 (`lockFileMaintenance`)。
 - `mise.toml` のバージョン bump と、それに伴う `mise.lock` と `.mise/locks/` (pyright の依存の lock) の更新 (同じ PR で行われる)、
   `mise.lock` の週次再解決 (`lockFileMaintenance`)。
   `.mise/locks/` の `package.json` は mise lock の生成物なので、npm manager の対象から外しています
@@ -418,7 +418,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 次は Renovate の対象外で、手で書き換えます。
 
-- Python の minor version (`.python-version`)。依存とツールが新しい minor に対応したのを確かめてから上げます
+- Python の minor version (`api/.python-version`)。依存とツールが新しい minor に対応したのを確かめてから上げます
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
@@ -433,7 +433,7 @@ required status check の名前になります。
 
 - `prek`: `mise.lock` 通りのツールで、まず online audit を含めた zizmor を token 付きで実行し、次に
   `.pre-commit-config.yaml` の pre-commit stage の hook を `mise run pre-commit` で全追跡ファイルに対して実行します。
-  `lint` hook は `uv run --locked` で動くため、`uv.lock` と `pyproject.toml` の不整合もここで失敗します。
+  `lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
 - `gitleaks`: コミット履歴全体を対象にシークレットスキャンを行います。
 - `verify`: `mise run test` でテストを実行します。
 - `image (amd64)` / `image (arm64)`: 各 arch の runner で `mise run check-image` を実行し、Docker イメージを build して
@@ -572,8 +572,8 @@ sequenceDiagram
     R-->>C: {"data": AES(envelope)}
 ```
 
-暗号化は `src/deco/crypto.py` (`SessionCipher`)、ログイン / 通信は
-`src/deco/client.py` (`DecoClient`) にあります。
+暗号化は `api/src/deco/crypto.py` (`SessionCipher`)、ログイン / 通信は
+`api/src/deco/client.py` (`DecoClient`) にあります。
 
 ### Deco アプリの経路 (TMP)
 
@@ -618,12 +618,12 @@ sequenceDiagram
     P-->>C: 応答の続き
 ```
 
-TMP の通信は `src/deco/tmp.py` (`TmpClient`)、SPAKE2+ は `src/deco/spake2p.py`、セッションの AES-128-CCM は
-`src/deco/crypto.py` (`TmpSessionCipher`) にあります。
+TMP の通信は `api/src/deco/tmp.py` (`TmpClient`)、SPAKE2+ は `api/src/deco/spake2p.py`、セッションの AES-128-CCM は
+`api/src/deco/crypto.py` (`TmpSessionCipher`) にあります。
 
 ### ファームウェアから復元した操作の一覧 (BE85 V2 / FW 1.3.0)
 
-`src/deco/catalog.py` の一覧は、TP-Link 配布の FW 1.3.0 のイメージ (UBI の中の squashfs) を展開して
+`api/src/deco/catalog.py` の一覧は、TP-Link 配布の FW 1.3.0 のイメージ (UBI の中の squashfs) を展開して
 作りました。
 
 - **luci**: `/usr/lib/lua/luci/controller/` の controller (Lua 5.1 bytecode。整数定数に型 9 を使う LNUM の
@@ -655,25 +655,28 @@ LED・`upnp`・QoS・HomeShield・Wi-Fi など。分割された応答を含む)
 
 ## 構成
 
-`src/` 直下をトップレベルパッケージとして解決する virtual プロジェクト (ビルドなし)。
-実行・テストは `--app-dir src` / `pythonpath = ["src"]` / `PYTHONPATH=src` で解決します。
+Python のプロジェクトは `api/` の下にあります。`api/src/` 直下をトップレベルパッケージとして解決する virtual プロジェクト (ビルドなし) で、
+Python の mise task は `api/` で実行し、`--app-dir src` / `pythonpath = ["src"]` / `PYTHONPATH=src` で解決します。
 
 ```
-src/
-  deco/            Deco ローカル API クライアント (FastAPI 非依存・単体利用可)
-    crypto.py        luci の AES / RSA 暗号化と署名 (SessionCipher)、TMP の AES-128-CCM (TmpSessionCipher)
-    spake2p.py       TMP (TPAP) の SPAKE2+ 認証 (Spake2pProver)
-    client.py        ログイン・再ログイン・エンドポイント呼び出し (DecoClient)
-    tmp.py           Deco アプリの経路 (TLS + TPAP + TMP) の接続と opcode の呼び出し (TmpClient)
-    catalog.py       ファームウェアから復元した luci form と TMP opcode の一覧
-    exceptions.py    DecoError / DecoAuthError / DecoConnectionError
-  api/             FastAPI 層
-    routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
-    models.py        request / response モデル
-    service.py       クライアントを lock + worker thread で直列実行する DecoService
-  settings.py      環境変数 (pydantic-settings)
-  main.py          FastAPI アプリと、例外 → HTTP status の対応
-tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
+api/
+  pyproject.toml     依存とツール (ruff・ty・pyright・import-linter・pytest・coverage) の設定
+  uv.lock
+  src/
+    deco/            Deco ローカル API クライアント (FastAPI 非依存・単体利用可)
+      crypto.py        luci の AES / RSA 暗号化と署名 (SessionCipher)、TMP の AES-128-CCM (TmpSessionCipher)
+      spake2p.py       TMP (TPAP) の SPAKE2+ 認証 (Spake2pProver)
+      client.py        ログイン・再ログイン・エンドポイント呼び出し (DecoClient)
+      tmp.py           Deco アプリの経路 (TLS + TPAP + TMP) の接続と opcode の呼び出し (TmpClient)
+      catalog.py       ファームウェアから復元した luci form と TMP opcode の一覧
+      exceptions.py    DecoError / DecoAuthError / DecoConnectionError
+    api/             FastAPI 層
+      routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
+      models.py        request / response モデル
+      service.py       クライアントを lock + worker thread で直列実行する DecoService
+    settings.py      環境変数 (pydantic-settings)
+    main.py          FastAPI アプリと、例外 → HTTP status の対応
+  tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
 ```
 
 `deco/` はプロトコル層 (暗号化・ログイン・通信・base64 名の復号)、`api/` は Web 層という
