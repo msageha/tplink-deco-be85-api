@@ -72,34 +72,34 @@ repos:
         # mise.toml は zizmor の版と option (mise run zizmor) を持つ
         files: ^(\.github/|\.pre-commit-config\.yaml$|mise\.toml$)
         pass_filenames: false
-      # 整形は commit するファイルだけに行う (mise run format はリポジトリ全体を整形し、commit しない未追跡のファイルも書き換える)。
+      # 整形は commit するファイルだけに行う (mise run format は api/ 全体を整形し、commit しない未追跡のファイルも書き換える)。
       # ruff format は import を並べ替えないので、import の並びの規則 (I) の修正を先に適用する。
       - id: ruff-isort
         name: Sort python imports with ruff
         language: system
-        entry: mise exec -- uv run --locked ruff check --select I --fix
+        entry: mise exec -- uv run --locked --project api ruff check --select I --fix
         types: [python]
         stages: [pre-commit]
       - id: ruff-format
         name: Format python with ruff
         language: system
-        entry: mise exec -- uv run --locked ruff format
+        entry: mise exec -- uv run --locked --project api ruff format
         types: [python]
         stages: [pre-commit]
-      # ruff・import-linter・ty・pyright の設定は pyproject.toml にあり、版は uv.lock と mise.toml で決まるので、
+      # ruff・import-linter・ty・pyright の設定は api/pyproject.toml にあり、版は uv.lock と mise.toml で決まるので、
       # lint は設定だけの変更でも実行する。型検査と層の検査はファイル単位では行えないので、作業ツリー全体を検査する。
       - id: lint
         name: Lint, check layers and type-check python with mise run lint
         language: system
         entry: mise run lint
-        files: (\.py$|^(pyproject\.toml|uv\.lock|mise\.toml|mise\.lock)$)
+        files: (\.py$|^(api/pyproject\.toml|api/uv\.lock|mise\.toml|mise\.lock)$)
         pass_filenames: false
         include_deleted: true
       - id: test
         name: Run python tests with mise run test
         language: system
         entry: mise run test
-        files: (\.py$|^(pyproject\.toml|uv\.lock|mise\.toml)$)
+        files: (\.py$|^(api/pyproject\.toml|api/uv\.lock|mise\.toml)$)
         pass_filenames: false
         include_deleted: true
         stages: [pre-push]

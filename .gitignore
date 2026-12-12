@@ -31,18 +31,19 @@
 !/typos.toml
 !/renovate.json
 
-!/pyproject.toml
-!/.python-version
-!/uv.lock
 !/Dockerfile
 !/.hadolint.yaml
 !/.dockerignore
-!/src/
-!/src/**
-!/tests/
-!/tests/**
+!/api/
+!/api/.python-version
+!/api/pyproject.toml
+!/api/uv.lock
+!/api/src/
+!/api/src/**
+!/api/tests/
+!/api/tests/**
 
-# `!/src/**` `!/tests/**` で広く許可した配下にも secret・生成物・editor artifact は入れない
+# `!/api/src/**` `!/api/tests/**` で広く許可した配下にも secret・生成物・editor artifact は入れない
 # (ホワイトリスト化前の .gitignore と同じパターン)
 .DS_Store
 Thumbs.db
