@@ -15,7 +15,7 @@ mise trust    # 初回のみ: このディレクトリの mise.toml を信頼す
 mise install  # ツールをインストールし、uv sync と git hooks のセットアップを行う
 ```
 
-`mise install` を実行すると `[hooks] postinstall` により `api/` で `uv sync --locked` (依存関係を `api/.venv` に入れる) と
+`mise install` を実行すると `[hooks] postinstall` により `uv sync --locked --project api` (依存関係を `api/.venv` に入れる) と
 `prek install` (`.git/hooks/pre-commit`・`.git/hooks/pre-push`・`.git/hooks/commit-msg` の登録) が自動実行されます。
 `.pre-commit-config.yaml` の hook 構成が変わったあとの既存 clone では `mise exec -- prek install` を再実行してください。
 

@@ -1,7 +1,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.13-trixie-slim@sha256:30ec12669a921f9bc865bac187cd8fe402d9ef79f88a9d1c2caec8ab41af1705 AS builder
 
 # distroless には Python 3.14 の image が無いので、uv が配布する Python を入れて runner へ同じパスで写す
-# (venv の python は /python の下の実体を絶対パスの symlink で指す)。minor は .python-version、patch は uv の版で決まる。
+# (venv の python は /python の下の実体を絶対パスの symlink で指す)。minor は api/.python-version、patch は uv の版で決まる。
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_INSTALL_DIR=/python \

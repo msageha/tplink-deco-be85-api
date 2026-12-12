@@ -5,7 +5,7 @@ endpoint 一覧・ログインフロー・実機で確認した luci form の挙
 
 ## セットアップと検証
 
-- `mise install`: ツールのインストール、`api/` での `uv sync --locked`、git hooks (pre-commit / pre-push / commit-msg) のセットアップ。旧 pre-commit (`uv run pre-commit install`) の hook が残る clone では `mise exec -- prek install --force` で置き換える。
+- `mise install`: ツールのインストール、`uv sync --locked --project api` (`api/.venv` の作成)、git hooks (pre-commit / pre-push / commit-msg) のセットアップ。旧 pre-commit (`uv run pre-commit install`) の hook が残る clone では `mise exec -- prek install --force` で置き換える。
 - `mise run test`: coverage 付き pytest (xdist で並列)。オフラインで完結し、実機には触れない。
 - `mise run format`: `api/` 全体の import の並べ替えと ruff format。commit 時の `ruff-isort` / `ruff-format` hook は commit するファイルだけを整形する。
 - `mise run lint`: ruff check / ruff format --check / lint-imports / ty check / pyright。pre-commit の `lint` hook も同じ task を呼ぶ。

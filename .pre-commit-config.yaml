@@ -72,7 +72,7 @@ repos:
         # mise.toml は zizmor の版と option (mise run zizmor) を持つ
         files: ^(\.github/|\.pre-commit-config\.yaml$|mise\.toml$)
         pass_filenames: false
-      # 整形は commit するファイルだけに行う (mise run format はリポジトリ全体を整形し、commit しない未追跡のファイルも書き換える)。
+      # 整形は commit するファイルだけに行う (mise run format は api/ 全体を整形し、commit しない未追跡のファイルも書き換える)。
       # ruff format は import を並べ替えないので、import の並びの規則 (I) の修正を先に適用する。
       - id: ruff-isort
         name: Sort python imports with ruff
