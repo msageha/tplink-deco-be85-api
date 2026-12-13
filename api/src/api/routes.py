@@ -236,10 +236,9 @@ async def wireless_get(*, service: Service, tmp: TmpService) -> WirelessConfig:
             settings = _object(wlan.get(band)).get(network)
             if isinstance(settings, dict):
                 source = _object(_object(tmp_wlan.get(band)).get(network))
-                target = cast("dict[str, Any]", settings)
-                for field in fields:
-                    if target.get(field) is None and field in source:
-                        target[field] = source[field]
+                cast("dict[str, Any]", settings).update(
+                    {field: source[field] for field in fields if field in source}
+                )
     return WirelessConfig.model_validate(wlan)
 
 

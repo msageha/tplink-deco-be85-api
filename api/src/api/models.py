@@ -164,16 +164,9 @@ class WifiNetworkConfig(_RouterResponse):
     )
     enable_hide_ssid: bool | None = Field(default=None, description="SSID を隠すか")
     encryption_mode: str | None = Field(
-        default=None,
-        description=(
-            "暗号化方式 (例: wpa2・wpa3・owe・wpa2+wpa)。band の host / guest では、"
-            "luci が返さないときに Deco アプリの経路から補う"
-        ),
+        default=None, description="暗号化方式 (例: wpa2・wpa3・owe・wpa2+wpa)"
     )
-    enable_wpa3: bool | None = Field(
-        default=None,
-        description="WPA3 を使うか。band の host / guest では、luci が返さないときに Deco アプリの経路から補う",
-    )
+    enable_wpa3: bool | None = Field(default=None, description="WPA3 を使うか")
     host_isolation: bool | None = Field(
         default=None,
         description="ゲストの端末から通常のネットワークの端末への通信を遮断するか (band の guest のみ)",
