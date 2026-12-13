@@ -114,16 +114,24 @@ run = """
 #!/usr/bin/env bash
 status=0
 pnpm exec astro check --minimumFailingSeverity hint || status=1
-# --error-on-warnings でも info の診断は exit code に反映されない (既定が info の規則がある) ので、SARIF の report に診断が 1 件でもあれば失敗にする。
-# SARIF はファイルの位置を持たない診断を載せないので、warning の検出は --error-on-warnings に任せる。
+# biome の exit code は --error-on-warnings でも info の診断を数えない (既定が info の規則がある) ので、JSON の report の diagnostics に 1 件でもあれば失敗にする。
+# SARIF などの reporter はファイルの位置や category を持たない診断を載せず、summary の件数はファイルの処理中の panic などの error を数えないので使わない。
+# JSON の reporter は experimental で形が変わりうるので、diagnostics の配列を読めなければ失敗にする。
+# JSON の reporter は使うたびに experimental である旨の 1 行を出し、止める option が無いので、その行だけを除く。
 # biome が失敗したときは report が書かれないことがあるので読まない。
 report="$(mktemp)" || exit 1
 trap 'rm -f "$report"' EXIT
-if pnpm exec biome check --error-on-warnings --reporter=default --reporter=sarif --reporter-file="$report" .; then
+pnpm exec biome check --reporter=default --reporter=json --reporter-file="$report" . 2>&1 \\
+  | grep --line-buffered -v -F -x 'The `json` and `json-pretty` reporters are experimental and may change in patch releases.' >&2
+if [ "${PIPESTATUS[0]}" -eq 0 ]; then
   node -e '
-const { runs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-if (runs.some((run) => run.results.length > 0)) {
-  console.error("biome reported diagnostics; every diagnostic, including info, must be fixed");
+const { diagnostics } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+if (!Array.isArray(diagnostics)) {
+  console.error("biome JSON report has no diagnostics array");
+  process.exit(1);
+}
+if (diagnostics.length > 0) {
+  console.error(`biome reported ${diagnostics.length} diagnostic(s); every diagnostic, including info, must be fixed`);
   process.exit(1);
 }' "$report" || status=1
 else
@@ -244,8 +252,8 @@ run = [
 
 [tasks.docs]
 description = "README.md のタスク一覧を、mise.toml のタスクの定義から生成し直す。mise.toml か README.md を commit するときは hook が自動で実行する"
-# mise generate task-docs は mise.local.toml や MISE_ENV で読む mise.<env>.toml などの個人の設定のタスクも書き出すので、設定ファイルは mise.toml だけを読ませる。
-run = "MISE_ENV= MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise generate task-docs --inject --output README.md"
+# mise generate task-docs は mise.local.toml や mise.<env>.toml (MISE_ENV と、auto_env が有効なら OS 名で選ぶ) などの個人の設定のタスクも書き出すので、このリポジトリの設定ファイルは mise.toml だけを読ませる。
+run = "MISE_ENV= MISE_AUTO_ENV=0 MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise generate task-docs --inject --output README.md"
 
 [hooks]
 # uv sync で api/.venv を、pnpm install で web/node_modules を用意し、prek install で git hooks (pre-commit / pre-push / commit-msg / pre-merge-commit) を登録する。
