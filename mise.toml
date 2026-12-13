@@ -2,19 +2,19 @@
 # latest 指定にしない。手で変更したときは `mise lock` を実行して mise.lock を追従させる。
 # Python 本体は mise ではなく uv が管理する (api/.python-version の minor を取得する)。
 [tools]
-uv = "0.13.10"
+uv = "0.13.13"
 prek = "0.5.12"
 # actionlint から派生し、その検査を含む workflow の linter。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
 "aqua:jdx/jactionlint" = "2.7.0"
-dprint = "0.65.0"
+dprint = "0.66.1"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
-fnox = "v1.50.0"
+fnox = "v1.51.0"
 gitleaks = "8.30.1"
 hadolint = "2.15.1"
-typos = "1.52.2"
+typos = "1.53.0"
 zizmor = "1.33.1"
 # jactionlint が run: スクリプトの検査に使う。ローカルと CI で検査内容が変わらないように pin する
-shellcheck = "0.11.0"
+shellcheck = "0.12.0"
 # web/ の build と検査に使う。Dockerfile の web の stage も mise.lock からこの版を入れる
 node = "26.14.0"
 pnpm = "12.27.0"
