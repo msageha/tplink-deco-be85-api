@@ -52,7 +52,7 @@ def test_reboot_without_macs_targets_every_node(
     stack.router.respond_result(_DEVICE_LIST, result={"device_list": devices})
     stack.router.respond_result(_REBOOT, result={}, operation="reboot")
     # MAC が無い (null・空文字の) ノードは指定できないので対象外
-    macs = sorted(d["mac"] for d in devices if d.get("mac"))
+    macs = sorted(d["mac"] for d in devices if d.get("mac") not in {None, ""})
 
     response = stack.api.post("/api/reboot", json=body)
 

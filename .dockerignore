@@ -1,9 +1,9 @@
 *
-!api/src/
+!api/.python-version
 !api/pyproject.toml
 !api/uv.lock
-!api/.python-version
-# mise run build-web が手元に置いたビルド結果は入れず、web の stage でビルドしたものを使う
+!api/src/
+# 手元の mise run build-web の結果は使わず、web の stage で build し直す
 api/src/api/static/
 !web/package.json
 !web/pnpm-lock.yaml
@@ -11,9 +11,16 @@ api/src/api/static/
 !web/astro.config.mjs
 !web/tsconfig.json
 !web/public/favicon.svg
-# web/src/ は、ソースの拡張子のファイルだけを入れる (.env などの手元の設定ファイルを build に渡さない)
+# web/src/ は .gitignore と同じく拡張子で絞り、置いたままの secret などを build に渡さない
 !web/src/**/*.ts
 !web/src/**/*.tsx
 !web/src/**/*.astro
 !web/src/**/*.css
 web/src/lib/schema.d.ts
+# 拡張子で許可しても、.gitignore と同じく secret の名前のファイルと生成物は渡さない
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*key.json
+**/__pycache__

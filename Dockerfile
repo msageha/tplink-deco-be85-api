@@ -1,28 +1,25 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # node の版は mise.toml の node と揃える。
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 
 # web/pnpm-lock.yaml は pnpm 自体を検証しないので、配布物を sha256 で固定する。版は mise.toml の pnpm と揃える。
-# arch ごとの stage を `FROM pnpm-${TARGETARCH}` で選ぶ書き方は、hadolint が使われない stage と誤認するので、
-# 両方を取得して build する arch のものだけを展開する。
+# ADD は arch ごとに URL と sha256 が違うので両方を置き、ビルドする arch の方を PATH に足す
+# (arch で選んだ stage から COPY する形は、hadolint が FROM・COPY --from の変数を検査できず失敗する)。
+# pnpm の配布物は、実行ファイルと、同じディレクトリに置く dist/ からなるので、ディレクトリごと置く。
+ADD --unpack=true --checksum=sha256:6b0aafd6ce9018203dc8121818f011f74a822dbc55c172f96061f67f9e0d2e0a \
+    https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-x64.tar.gz /opt/pnpm-amd64/
+ADD --unpack=true --checksum=sha256:793a9f711e7fad7d13e2feacf2c561a18c86804d86e2cebc35a0d6f036733f8a \
+    https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-arm64.tar.gz /opt/pnpm-arm64/
 ARG TARGETARCH
-ADD --checksum=sha256:1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402 \
-    https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-x64.tar.gz /tmp/pnpm/amd64.tar.gz
-ADD --checksum=sha256:321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e \
-    https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-arm64.tar.gz /tmp/pnpm/arm64.tar.gz
-# pnpm の配布物は実行ファイルと同じディレクトリの dist/ からなるので、ディレクトリごと置いて PATH に足す。
-RUN mkdir /opt/pnpm \
- && tar -xzf "/tmp/pnpm/${TARGETARCH}.tar.gz" -C /opt/pnpm \
- && rm -rf /tmp/pnpm
 # astro は、既定では利用状況を telemetry.astro.build へ送る。
-ENV PATH=/opt/pnpm:${PATH} \
+ENV PATH=/opt/pnpm-${TARGETARCH}:${PATH} \
     ASTRO_TELEMETRY_DISABLED=1
 
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
-# astro build は型 (src/lib/schema.d.ts) を読まないので、生成しない。
+# astro build は API の型 (src/lib/schema.d.ts) を読まないので、生成しない。
 COPY web/ ./
 RUN pnpm run build
 
@@ -70,7 +67,7 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1
 
 # base の nonroot tag も UID 65532 だが、digest を取り違えても root で動かないよう明示する。
-# 数値にすると実行環境側が非 root を検証できる。
+# 数値にすると実行環境側 (Kubernetes の runAsNonRoot 等) が非 root を検証できる。
 USER 65532
 EXPOSE 8000
 

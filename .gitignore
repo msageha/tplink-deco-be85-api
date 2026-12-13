@@ -18,12 +18,6 @@
 !/LICENSE
 !/mise.toml
 !/mise.lock
-# mise.lock が npm: backend のツールの依存の lock をこの下のパスと digest で参照する
-!/.mise/
-!/.mise/locks/
-!/.mise/locks/**
-# mise.local.toml (追跡しない) の lock の sidecar は追跡しない
-/.mise/locks/mise.local/
 !/fnox.toml
 !/.pre-commit-config.yaml
 !/commitlint.config.mjs
@@ -34,6 +28,7 @@
 !/Dockerfile
 !/.hadolint.yaml
 !/.dockerignore
+
 !/api/
 !/api/.python-version
 !/api/pyproject.toml
@@ -42,11 +37,11 @@
 !/api/src/**
 !/api/tests/
 !/api/tests/**
-# web/ のビルド結果 (mise run build-web が置く) は追跡しない。置き場所のディレクトリだけを .gitkeep で残す。
+# web UI のビルド結果は mise run build-web が置く。置き場所のディレクトリだけを .gitkeep で残す。
 /api/src/api/static/*
 !/api/src/api/static/.gitkeep
 
-# node_modules・dist・.astro と、生成する型 (mise run openapi-types) は追跡しない。
+# node_modules・dist・.astro と、mise run openapi-types が生成する型は追跡しない。
 !/web/
 !/web/package.json
 !/web/pnpm-lock.yaml
@@ -64,14 +59,7 @@
 !/web/src/**/*.css
 /web/src/lib/schema.d.ts
 
-# `!/api/src/**` `!/api/tests/**` などで広く許可した配下にも secret・生成物・editor artifact は入れない
-# (ホワイトリスト化前の .gitignore と同じパターン)
-.DS_Store
-Thumbs.db
-*.swp
-*.swo
-.idea/
-.vscode/
+# `!/api/src/**` `!/api/tests/**` `!/web/src/**/` で広く許可した配下にも secret・生成物・editor の一時ファイルは入れない
 .env
 .env.*
 *.pem
@@ -79,26 +67,15 @@ Thumbs.db
 *key.json
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-build/
-dist/
-*.egg-info/
-*.egg
-.venv/
-venv/
-env/
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
 .ty_cache/
+.hypothesis/
 .coverage
 .coverage.*
 htmlcov/
-coverage.xml
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
 *.log
-tmp/
-.tmp/
-*.bak
-CLAUDE.local.md
-.claude/settings.local.json

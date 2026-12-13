@@ -1,17 +1,16 @@
-# pytest は push 前、commitlint は commit message の確定時に実行するため、pre-push と commit-msg も install する。
-default_install_hook_types: [pre-commit, pre-push, commit-msg]
-# rebase や cherry-pick で pre-commit を経ずに作った commit も、push の前に検査する。
+# pytest は push 前、commitlint は commit message の確定時、main への merge commit の禁止は merge 時に実行するため、
+# pre-push・commit-msg・pre-merge-commit も install する。
+default_install_hook_types: [pre-commit, pre-push, commit-msg, pre-merge-commit]
+# rebase や cherry-pick で pre-commit を経ずに作った変更も、push の前に検査する。
+# pre-push の hook は push する commit ではなく checkout 中の作業ツリーを読むので、push する変更の最終的な判定は PR の CI が行う。
 default_stages: [pre-commit, pre-push]
-
-# .mise/locks/ は mise lock が生成し、mise.lock が digest で参照する。整形すると digest が合わなくなるので、どの hook にも渡さない。
-exclude: ^\.mise/locks/
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
       # ファイルを書き換える hook は commit 時だけに実行する。push 時は push する commit ではなく作業ツリーを見るので、
-      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の Python の整形の検査は lint hook が行う。
+      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の整形の検査は lint・lint-web hook が行う。
       - id: trailing-whitespace
         stages: [pre-commit]
       - id: end-of-file-fixer
@@ -19,16 +18,19 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: check-toml
+      # CI と pre-push は commit 済みのファイルを渡すので、git index の追加分だけでなく渡したファイルすべてを検査させる。
       - id: check-added-large-files
+        args: [--enforce-all]
+      # merge や rebase の途中でなくても conflict marker を検査する。
       - id: check-merge-conflict
+        args: [--assume-in-merge]
       - id: mixed-line-ending
         stages: [pre-commit]
-      # main は PR 必須 (branch protection) なので、手元で main に commit した時点で止める。
-      # push 時は送信先ではなく checkout 中のブランチを見るので、commit 時だけ実行する。
-      # 検証用の mise run pre-commit は main 上でも使えるよう、この hook を SKIP する。
+      # main は PR 必須なので、手元での main への commit を止める。競合の無い git merge は pre-commit ではなく
+      # pre-merge-commit を呼ぶので、そこでも止める。push 時は送信先ではなく checkout 中のブランチを見るので実行しない。
       - id: no-commit-to-branch
         args: [--branch, main]
-        stages: [pre-commit]
+        stages: [pre-commit, pre-merge-commit]
   # ツールは mise.toml で pin した版を使う。git hook はシェルの PATH を引き継がないことがあるので、mise exec / mise run で起動する。
   # include_deleted を付けた hook は、削除だけの変更でも実行し、削除したファイルを参照する箇所を検出する。
   - repo: local
@@ -48,10 +50,13 @@ repos:
         entry: mise exec -- dprint fmt --allow-no-files
         types_or: [json, yaml, markdown, toml, dockerfile]
         stages: [pre-commit]
-      - id: actionlint
-        name: Lint GitHub Actions workflows with actionlint
+      # pedantic: 全規則を有効にする最も厳しい profile。--strict-exit: error 以外 (warn・info) の所見も失敗にする。
+      # --no-ignores: ignore コメントと設定ファイルによる除外を効かせない。
+      # --shellcheck: shellcheck が見つからないときに run: の検査を黙って飛ばさない。
+      - id: jactionlint
+        name: Lint GitHub Actions workflows with jactionlint
         language: system
-        entry: mise exec -- actionlint
+        entry: mise exec -- jactionlint --profile pedantic --strict-exit --no-ignores --shellcheck shellcheck
         types: [yaml]
         files: ^\.github/workflows/
       - id: hadolint
@@ -64,7 +69,7 @@ repos:
         name: Check spelling with typos
         language: system
         entry: mise exec -- typos --force-exclude
-      # token が無い環境では online audit が走らない。CI は ci.yaml の専用 step で token 付きで実行する
+      # token が無いと online audit (impostor-commit 等) は走らない。CI は ci.yaml の専用 step で token 付きで実行する
       - id: zizmor
         name: Audit GitHub Actions workflows and hook config with zizmor
         language: system
@@ -72,53 +77,53 @@ repos:
         # mise.toml は zizmor の版と option (mise run zizmor) を持つ
         files: ^(\.github/|\.pre-commit-config\.yaml$|mise\.toml$)
         pass_filenames: false
-      # 整形は commit するファイルだけに行う (mise run format は api/ 全体を整形し、commit しない未追跡のファイルも書き換える)。
+      # 整形は commit するファイルだけに行う (mise run format・format-web はディレクトリ全体を整形し、commit しない未追跡のファイルも書き換える)。
       # ruff format は import を並べ替えないので、import の並びの規則 (I) の修正を先に適用する。
       - id: ruff-isort
         name: Sort python imports with ruff
         language: system
         entry: mise exec -- uv run --locked --project api ruff check --select I --fix
+        files: ^api/
         types: [python]
         stages: [pre-commit]
       - id: ruff-format
         name: Format python with ruff
         language: system
         entry: mise exec -- uv run --locked --project api ruff format
+        files: ^api/
         types: [python]
         stages: [pre-commit]
-      # ruff・import-linter・ty・pyright の設定は api/pyproject.toml にあり、版は uv.lock と mise.toml で決まるので、
+      # ruff・import-linter・ty の設定は api/pyproject.toml にあり、版は api/uv.lock と mise.toml で決まるので、
       # lint は設定だけの変更でも実行する。型検査と層の検査はファイル単位では行えないので、作業ツリー全体を検査する。
       - id: lint
         name: Lint, check layers and type-check python with mise run lint
         language: system
         entry: mise run lint
-        files: (\.py$|^(api/pyproject\.toml|api/uv\.lock|mise\.toml|mise\.lock)$)
+        files: ^(api/(.*\.pyi?|pyproject\.toml|uv\.lock|\.python-version)|mise\.toml|mise\.lock)$
         pass_filenames: false
         include_deleted: true
       - id: test
         name: Run python tests with mise run test
         language: system
         entry: mise run test
-        files: (\.py$|^(api/pyproject\.toml|api/uv\.lock|mise\.toml)$)
+        files: ^(api/(.*\.pyi?|pyproject\.toml|uv\.lock|\.python-version)|mise\.toml|mise\.lock)$
         pass_filenames: false
         include_deleted: true
         stages: [pre-push]
-      # 整形は commit するファイルだけに行う (mise run format-web は web/ 全体を整形し、commit しない未追跡のファイルも書き換える)。
-      # biome は web/biome.jsonc を web/ から読むので、web/ に移って web/ を除いたパスを渡す。
+      # Biome は web/biome.jsonc を web/ から読む (直下から --config-path で指すと設定の入れ子として拒否する) ので、
+      # web/ へ移り、渡されたパスから web/ を外して整形する。
       - id: format-web
         name: Format web sources with biome
         language: system
-        entry: >-
-          mise exec -- bash -c 'cd web && exec node_modules/.bin/biome check --write --linter-enabled=false
-          --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
+        entry: mise exec -- bash -c 'cd web && exec node_modules/.bin/biome check --write --linter-enabled=false --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
         files: ^web/
         stages: [pre-commit]
-      # web の型は API の OpenAPI から生成し、node と pnpm の版は mise.toml で決まるので、それらの変更でも実行する。
+      # web の型は API の OpenAPI から生成するので、API の Python の変更でも実行する。
       - id: lint-web
         name: Type-check, lint and check formatting of web sources with mise run lint-web
         language: system
         entry: mise run lint-web
-        files: ^(web/|api/src/|api/(pyproject\.toml|uv\.lock|\.python-version)$|mise\.toml$|mise\.lock$)
+        files: ^(web/|api/(src/.*\.py|pyproject\.toml|uv\.lock|\.python-version)$|mise\.toml$|mise\.lock$)
         pass_filenames: false
         include_deleted: true
       # staged 差分だけを対象にした secret スキャン。CI の gitleaks job (全履歴) は commit 後の検知なので、
@@ -132,8 +137,10 @@ repos:
         stages: [pre-commit]
       - id: commitlint
         name: Lint commit message with commitlint
-        # language: node により prek が node と依存を隔離環境へ自前インストールする
+        # language: node により prek が node と依存を隔離環境へ自前インストールする。
+        # 版を指定しないと、prek が管理する node が無い環境では手元の node を版を問わず使うので、commitlint が動く版 (22.12.0 以上) に限る。
         language: node
+        language_version: ">=22.12.0"
         additional_dependencies:
           ["@commitlint/cli@21.3.0", "@commitlint/config-conventional@21.3.0"]
         entry: commitlint --edit

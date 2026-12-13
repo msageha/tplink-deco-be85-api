@@ -412,7 +412,7 @@ _invalid_config = st.one_of(
             ),
         }
     ),
-    # 未知の設定フィールド (書き込める設定と混ざっていても拒否する)
+    # 未知の設定フィールドは、書き込める設定と混ざっていても拒否する
     st.fixed_dictionaries(
         {
             "band": st.sampled_from(_BANDS),
@@ -520,7 +520,7 @@ def test_invalid_config_is_rejected_without_writing(
     assert stack.app.calls == []
 
 
-# パスワードを足しても不正なままの入力 (band・network・未知のフィールド)
+# band・network・未知のフィールドのどれかが不正で、パスワードを足しても不正なままの入力
 _INVALID_WITH_PASSWORD: list[dict[str, Any]] = [
     {"settings": {}},
     {"band": "band9", "settings": {}},

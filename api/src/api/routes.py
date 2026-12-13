@@ -40,11 +40,13 @@ router = APIRouter(prefix="/api")
 
 
 def _get_service(request: Request) -> DecoService[DecoClient]:
-    return request.app.state.deco
+    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
+    return cast("DecoService[DecoClient]", request.app.state.deco)
 
 
 def _get_tmp_service(request: Request) -> DecoService[TmpClient]:
-    return request.app.state.tmp
+    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
+    return cast("DecoService[TmpClient]", request.app.state.tmp)
 
 
 type Service = Annotated[DecoService[DecoClient], Depends(_get_service)]
@@ -112,7 +114,9 @@ async def dashboard(service: Service) -> DashboardSummary:
         cpu_usage=performance.get("cpu_usage"),
         mem_usage=performance.get("mem_usage"),
         deco_count=len(decos),
-        online_clients=sum(1 for c in clients if ClientDevice.model_validate(c).online),
+        online_clients=sum(
+            1 for c in clients if ClientDevice.model_validate(c).online is True
+        ),
         decos=[DecoNode.model_validate(d) for d in decos],
     )
 
@@ -130,7 +134,7 @@ async def clients(*, service: Service, online_only: bool = False) -> list[Client
     raw = await service.run(service.client.get_client_list)
     items = [ClientDevice.model_validate(c) for c in raw]
     if online_only:
-        items = [c for c in items if c.online]
+        items = [c for c in items if c.online is True]
     return items
 
 
@@ -417,7 +421,7 @@ async def reboot(*, body: RebootRequest, service: Service) -> dict[str, Any]:
             status_code=400, detail="Set confirm=true to reboot the Deco units"
         )
     macs = body.macs
-    if not macs:
+    if macs is None or not macs:
         decos = await service.run(service.client.get_device_list)
         found = [d.get("mac") for d in decos]
         # 型の違う値 (0 など) を無い MAC と同じに扱って黙って対象から外さないよう、絞り込む前に確かめる。

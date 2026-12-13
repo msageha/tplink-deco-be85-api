@@ -103,7 +103,7 @@ export function WifiCredentials({
               autoComplete="off"
               className="field min-w-0 flex-1 font-mono"
               id={id}
-              readOnly
+              readOnly={true}
               ref={input}
               type={revealed ? "text" : "password"}
               value={password}
@@ -139,7 +139,7 @@ export function WifiCredentials({
         </p>
       </div>
       <Modal
-        closable
+        closable={true}
         onClose={() => setQrOpen(false)}
         open={qrOpen}
         title={`${label} の QR コード`}

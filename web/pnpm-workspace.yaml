@@ -1,9 +1,7 @@
-# 公開から 7 日 (10080 分) 経っていないバージョンは、推移的依存も含めて入れない。日数は renovate.json の
-# minimumReleaseAge にそろえる。pnpm は install のたびに lockfile の全エントリを日数で検証する。
+# 公開から 7 日 (10080 分) 経っていないバージョンは、推移的依存も含めて入れない。日数は renovate.json の minimumReleaseAge にそろえる。
 minimumReleaseAge: 10080
 
-# 公開元の証明 (trusted publishing・provenance) が前のバージョンより弱くなったバージョンは入れない。乗っ取られたパッケージの
-# 公開でよく起きる。
+# 公開元の証明 (trusted publishing・provenance) が前のバージョンより弱くなったバージョンは入れない。乗っ取られたパッケージの公開でよく起きる。
 trustPolicy: no-downgrade
 
 # pnpm は既定では、package.json の engines.node に合わない Node でも install を止めない。

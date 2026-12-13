@@ -31,5 +31,5 @@ class Settings(BaseSettings):
     )
 
 
-# 必須の password・deco_host・tplink_email は環境変数から読む。pyright は pydantic-settings の読み込みを知らず、引数の不足と誤検知する。
-settings = Settings()  # pyright: ignore[reportCallIssue]
+# 必須の password・deco_host・tplink_email は環境変数から読む。
+settings = Settings()

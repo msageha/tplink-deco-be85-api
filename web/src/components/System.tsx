@@ -37,7 +37,7 @@ function Reboot() {
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="card-title">Deco の再起動</h2>
-        <RefreshStatus autoRefresh onRefresh={reload} states={[state]} />
+        <RefreshStatus autoRefresh={true} onRefresh={reload} states={[state]} />
       </div>
       <p className="muted text-sm">
         つながりにくいなど調子が悪いときに試してください。再起動が終わるまで (数分)、その Deco
@@ -52,7 +52,7 @@ function Reboot() {
           <ul className="space-y-2">
             {devices.map((device) => {
               const name = device.nickname ?? device.mac ?? "名前の無い Deco";
-              const mac = device.mac;
+              const { mac } = device;
               return (
                 <li
                   className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800"
@@ -99,14 +99,16 @@ const FIRMWARE_TITLE: Column<FirmwareStatus> = {
 };
 const FIRMWARE_BADGE: Column<FirmwareStatus> = {
   label: "更新",
-  render: (node) =>
-    node.need_to_upgrade === null || node.need_to_upgrade === undefined ? (
-      <span className="badge badge-off">不明</span>
-    ) : node.need_to_upgrade ? (
+  render: (node) => {
+    if (node.need_to_upgrade === null || node.need_to_upgrade === undefined) {
+      return <span className="badge badge-off">不明</span>;
+    }
+    return node.need_to_upgrade ? (
       <span className="badge badge-warn">新しい版があります</span>
     ) : (
       <span className="badge badge-ok">最新です</span>
-    ),
+    );
+  },
 };
 const FIRMWARE_COLUMNS: Column<FirmwareStatus>[] = [
   { label: "現在", render: (node) => node.software_ver ?? "-" },
