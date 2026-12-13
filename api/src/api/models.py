@@ -152,8 +152,62 @@ class CloudDeviceInfo(_RouterResponse):
     model: str | None = Field(default=None, description="機種名")
 
 
+class WifiNetworkConfig(_RouterResponse):
+    """1 つの Wi-Fi (band と host / guest の組など) の設定。"""
+
+    enable: bool | None = Field(default=None, description="Wi-Fi が有効か")
+    ssid: str | None = Field(
+        default=None, description="SSID (平文)。UTF-8 として読めない値は null"
+    )
+    password: str | None = Field(
+        default=None, description="パスワード (平文)。UTF-8 として読めない値は null"
+    )
+    enable_hide_ssid: bool | None = Field(default=None, description="SSID を隠すか")
+    encryption_mode: str | None = Field(
+        default=None, description="暗号化方式 (例: wpa2・wpa3・owe・wpa2+wpa)"
+    )
+    enable_wpa3: bool | None = Field(default=None, description="WPA3 を使うか")
+    host_isolation: bool | None = Field(
+        default=None,
+        description="ゲストの端末から通常のネットワークの端末への通信を遮断するか (band の guest のみ)",
+    )
+
+
+class WifiBandConfig(_RouterResponse):
+    """band (または MLO・IoT) ごとの Wi-Fi の設定。"""
+
+    host: WifiNetworkConfig | None = Field(default=None, description="通常の Wi-Fi")
+    guest: WifiNetworkConfig | None = Field(default=None, description="ゲスト Wi-Fi")
+
+    @field_validator("host", "guest", mode="before")
+    @classmethod
+    def _empty_table_as_none(cls, value: Any) -> Any:
+        # ルーターは空の Lua テーブルを [] で返す。
+        return None if value == [] else value
+
+
+class WirelessConfig(_RouterResponse):
+    """Wi-Fi の設定 (band ごとの host / guest と、MLO・IoT の Wi-Fi)。"""
+
+    band2_4: WifiBandConfig | None = Field(default=None, description="2.4 GHz")
+    band5_1: WifiBandConfig | None = Field(default=None, description="5 GHz")
+    band6: WifiBandConfig | None = Field(default=None, description="6 GHz")
+    mlo: WifiBandConfig | None = Field(
+        default=None, description="複数の band をまとめて使う MLO の Wi-Fi"
+    )
+    iot: WifiBandConfig | None = Field(default=None, description="IoT 機器用の Wi-Fi")
+
+    @field_validator("band2_4", "band5_1", "band6", "mlo", "iot", mode="before")
+    @classmethod
+    def _empty_table_as_none(cls, value: Any) -> Any:
+        # ルーターは空の Lua テーブルを [] で返す。
+        return None if value == [] else value
+
+
 class DashboardSummary(BaseModel):
-    internet_online: bool = Field(description="WAN IPv4 アドレスを持っているか")
+    internet_online: bool = Field(
+        description="ルーターがインターネットにつながっていると判定しているか (IPv4 か IPv6 のどちらか)"
+    )
     connection_type: str | None = Field(description="WAN の接続方式 (例: dhcp)")
     wan_ipv4: str | None = Field(description="WAN IPv4 アドレス")
     cpu_usage: float | None = Field(

@@ -1,7 +1,6 @@
-import { decodeBase64Text } from "@/lib/format";
 import type { components } from "@/lib/schema";
 
-type WifiBand = components["schemas"]["WifiBand"];
+type WifiNetworkConfig = components["schemas"]["WifiNetworkConfig"];
 type WirelessSettings = components["schemas"]["WirelessSettings"];
 
 // QR コードの Wi-Fi の書式 (`WIFI:T:<方式>;S:<SSID>;P:<パスワード>;H:<非表示>;;`) で、値の中で区切りと解釈される文字。
@@ -12,27 +11,34 @@ function escapeValue(value: string): string {
   return value.replace(SPECIAL_CHARACTERS, (character) => `\\${character}`);
 }
 
-/**
- * スマートフォンのカメラで読むと Wi-Fi に接続できる QR コードの文字列。
- * パスワードの無いネットワーク (オープン・OWE) は `nopass`。6 GHz は規格上 WPA3 (SAE) か OWE だけなので `SAE`、
- * それ以外は `WPA` とする。2.4 / 5 GHz を `SAE` にしないのは、ルーターの encryption_mode の値が WPA3 専用と
- * WPA2 / WPA3 の移行モードのどちらを指すかが分からず、`SAE` にすると WPA2 だけの端末が移行モードに接続できなくなるため。
- */
+type QrSecurity = "WPA" | "SAE" | "nopass";
+
+// 暗号化方式 (ルーターの encryption_mode) ごとの、QR コードの認証方式。ほかの方式は QR コードを作らない。
+// WPA3 専用 (wpa3) だけを SAE にする。WPA2 を受け付けるネットワークは、WPA3 と併用していても WPA で接続できる。
+const QR_SECURITY: Record<string, QrSecurity> = {
+  wpa: "WPA",
+  wpa2: "WPA",
+  "wpa2+wpa": "WPA",
+  wpa3: "SAE",
+  owe: "nopass",
+  none: "nopass",
+};
+
+/** スマートフォンのカメラで読むと Wi-Fi に接続できる QR コードの文字列 */
 export function wifiQrText({
   ssid,
   password,
   hidden,
-  sae,
+  security,
 }: {
   ssid: string;
   password: string;
   hidden: boolean;
-  /** WPA3 (SAE) だけを受け付けるネットワークか */
-  sae: boolean;
+  security: QrSecurity;
 }): string {
-  const security =
-    password === "" ? "T:nopass;" : `T:${sae ? "SAE" : "WPA"};P:${escapeValue(password)};`;
-  return `WIFI:${security}S:${escapeValue(ssid)};${hidden ? "H:true;" : ""};`;
+  const credentials =
+    security === "nopass" ? "T:nopass;" : `T:${security};P:${escapeValue(password)};`;
+  return `WIFI:${credentials}S:${escapeValue(ssid)};${hidden ? "H:true;" : ""};`;
 }
 
 export interface EditableSettings {
@@ -40,29 +46,26 @@ export interface EditableSettings {
   hidden: boolean;
 }
 
-/** ルーターの応答の 1 ネットワーク分を、画面に出す値として読む */
-export function readNetwork(band: WifiBand, current: Record<string, unknown>) {
+/** API の Wi-Fi の設定の 1 ネットワーク分を、画面に出す値として読む */
+export function readNetwork(network: WifiNetworkConfig) {
   // 応答に有効状態が無いときは不明として、切り替えを出さない (反転する元の値が分からない)。
-  const enabled = typeof current["enable"] === "boolean" ? current["enable"] : null;
-  const hidden = current["enable_hide_ssid"] === true;
-  const rawSsid = typeof current["ssid"] === "string" ? current["ssid"] : "";
-  // 平文に戻せない SSID は、ルーターの値のまま表示するが、接続の情報としては共有しない。
-  const decodedSsid = decodeBase64Text(rawSsid);
-  const ssid = decodedSsid ?? rawSsid;
-  const encryption =
-    typeof current["encryption_mode"] === "string" ? current["encryption_mode"] : null;
-  // パスワードで守らないと分かるネットワーク (OWE・なし)。パスワードが応答に無いだけの暗号化されたネットワークと区別し、
+  const enabled = network.enable ?? null;
+  const hidden = network.enable_hide_ssid === true;
+  // null は、API が平文に戻せなかった (読み取れなかった) 値。
+  const ssid = network.ssid ?? null;
+  const encryption = network.encryption_mode ?? null;
+  const security =
+    encryption !== null && Object.hasOwn(QR_SECURITY, encryption)
+      ? QR_SECURITY[encryption]
+      : undefined;
+  // パスワードで守らないと分かるネットワーク (OWE・なし)。パスワードが読めないだけの暗号化されたネットワークと区別し、
   // そちらには「パスワードなし」と表示せず、パスワード無しの QR コードも出さない。
-  const open = encryption === "owe" || encryption === "none";
+  const open = security === "nopass";
   // パスワードを使わないネットワークの応答に以前のパスワードが残っていても、表示・共有しない。
-  // 平文に戻せないパスワードは、読み取れなかったものとして扱う。
-  const password =
-    !open && typeof current["password"] === "string"
-      ? (decodeBase64Text(current["password"]) ?? "")
-      : "";
+  const password = open ? "" : (network.password ?? "");
   const qrText =
-    decodedSsid !== null && decodedSsid !== "" && (password !== "" || open)
-      ? wifiQrText({ ssid: decodedSsid, password, hidden, sae: band === "band6" })
+    ssid !== null && ssid !== "" && security !== undefined && (open || password !== "")
+      ? wifiQrText({ ssid, password, hidden, security })
       : null;
   return { enabled, hidden, ssid, password, encryption, open, qrText };
 }

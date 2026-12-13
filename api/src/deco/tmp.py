@@ -607,6 +607,18 @@ class TmpClient:
             params["radio"] = radio
         return self.call(_OPCODE_WLAN_WRITE, params={band: params})
 
+    def get_wlan(self) -> dict[str, Any]:
+        """
+        Deco アプリが読む Wi-Fi の設定 (band ごとの host / guest / radio など)。ssid / password は base64 のまま。
+
+        Raises:
+            DecoError: 応答が JSON の object でない。
+        """
+        wlan = self.call(_OPCODE_WLAN_READ)
+        if not isinstance(wlan, dict):
+            raise DecoError("Unexpected TMP wlan response: not a JSON object")
+        return cast("dict[str, Any]", wlan)
+
     def set_guest_enable(self, *, enable: bool) -> list[str]:
         """
         guest が別扱い (`is_separate`) でない band のゲストを、1 回の write でまとめて切り替える。
@@ -620,11 +632,8 @@ class TmpClient:
             DecoError: wlan の read の応答が不正。一部の band だけを切り替えて成功を返さないよう、
                 書き込む前に止める。
         """
-        wlan = self.call(_OPCODE_WLAN_READ)
-        if not isinstance(wlan, dict):
-            raise DecoError("Unexpected TMP wlan response: not a JSON object")
         bands: list[str] = []
-        for band, config in cast("dict[str, Any]", wlan).items():
+        for band, config in self.get_wlan().items():
             if not band.startswith("band"):
                 continue
             if not isinstance(config, dict):

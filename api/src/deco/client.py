@@ -47,6 +47,31 @@ def _named_items(
     return items
 
 
+def _decode_wifi_credentials(wlan: dict[str, Any]) -> dict[str, Any]:
+    """
+    Wi-Fi の設定 (`admin/wireless?form=wlan`) の各 network の ssid / password を、base64 から平文に戻す。
+
+    network は band (band2_4 など)・mlo・iot の下の host / guest。UTF-8 の base64 として
+    読めない値は、ルーターの値のまま返すと平文と区別できないので null にする。
+    """
+    for group in wlan.values():
+        if not isinstance(group, dict):
+            continue
+        for key in ("host", "guest"):
+            network = cast("dict[str, Any]", group).get(key)
+            if not isinstance(network, dict):
+                continue
+            settings = cast("dict[str, Any]", network)
+            for name in ("ssid", "password"):
+                value = settings.get(name)
+                if isinstance(value, str):
+                    try:
+                        settings[name] = b64decode(value, validate=True).decode()
+                    except ValueError:
+                        settings[name] = None
+    return wlan
+
+
 def _numeric_code(envelope: dict[str, Any]) -> int | None:
     """envelope の error_code。数値でなければ None (bool は int の派生で False == 0 になるので除く)。"""
     error_code = envelope.get("error_code")
@@ -394,7 +419,8 @@ class DecoClient:
         return self._read("admin/network?form=vlan")
 
     def get_wlan(self) -> dict[str, Any]:
-        return self._read("admin/wireless?form=wlan")
+        """Wi-Fi の設定。ssid / password は平文に戻して返す。"""
+        return _decode_wifi_credentials(self._read("admin/wireless?form=wlan"))
 
     def get_wireless_power(self) -> dict[str, Any]:
         return self._read("admin/wireless?form=power")

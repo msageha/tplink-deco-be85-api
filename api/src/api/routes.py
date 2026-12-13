@@ -17,6 +17,9 @@ from api.models import (
     RebootRequest,
     SpeedTest,
     TimeSettings,
+    WifiBand,
+    WifiNetwork,
+    WirelessConfig,
     WirelessConfigUpdate,
     WirelessPower,
     WlanBandToggle,
@@ -98,8 +101,12 @@ async def dashboard(service: Service) -> DashboardSummary:
     performance = await service.run(service.client.get_performance)
     wan = _object((await service.run(service.client.get_wan)).get("wan"))
     wan_ip = _object(wan.get("ip_info")).get("ip")
+    internet = await service.run(service.client.get_internet)
     return DashboardSummary(
-        internet_online=bool(wan_ip),
+        internet_online=any(
+            _object(internet.get(version)).get("inet_status") == "online"
+            for version in ("ipv4", "ipv6")
+        ),
         connection_type=wan.get("dial_type"),
         wan_ipv4=wan_ip,
         cpu_usage=performance.get("cpu_usage"),
@@ -208,10 +215,31 @@ async def network_ddns(service: Service) -> dict[str, Any]:
     return await service.run(service.client.get_ddns)
 
 
+# luci の Wi-Fi の設定が持たず、Deco アプリの経路 (TMP) だけが返す、band の host / guest の設定。
+_TMP_ONLY_WIFI_FIELDS = {
+    WifiNetwork.host: ("encryption_mode", "enable_wpa3"),
+    WifiNetwork.guest: ("encryption_mode", "enable_wpa3", "host_isolation"),
+}
+
+
 @router.get("/wireless", tags=["wireless"])
-async def wireless_get(service: Service) -> dict[str, Any]:
-    """Wi-Fi 設定 (band ごとに host / guest)。ssid / password は base64 のまま返す。"""
-    return await service.run(service.client.get_wlan)
+async def wireless_get(*, service: Service, tmp: TmpService) -> WirelessConfig:
+    """
+    Wi-Fi 設定 (band ごとの host / guest と、MLO・IoT の Wi-Fi)。ssid / password は平文で返す。
+
+    設定の名前は `POST /api/wireless/config` の settings と同じ。
+    """
+    wlan = await service.run(service.client.get_wlan)
+    tmp_wlan = await tmp.run(tmp.client.get_wlan)
+    for band in WifiBand:
+        for network, fields in _TMP_ONLY_WIFI_FIELDS.items():
+            settings = _object(wlan.get(band)).get(network)
+            if isinstance(settings, dict):
+                source = _object(_object(tmp_wlan.get(band)).get(network))
+                cast("dict[str, Any]", settings).update(
+                    {field: source[field] for field in fields if field in source}
+                )
+    return WirelessConfig.model_validate(wlan)
 
 
 @router.post(
