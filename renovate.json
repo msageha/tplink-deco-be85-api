@@ -15,6 +15,10 @@
     "description": "api/.python-version の Python の minor は、依存とツールの対応を確かめてから手で上げる",
     "enabled": false
   },
+  "vulnerabilityAlerts": {
+    "description": "脆弱性の alert による更新は minimumReleaseAge を外して PR を出すので、7 日の猶予を置かずに merge されないよう、自動で merge せず人手でレビューする",
+    "automerge": false
+  },
   "minimumReleaseAge": "7 days",
   "platformAutomerge": false,
   "schedule": [
@@ -33,26 +37,68 @@
       "enabled": false
     },
     {
-      "description": "Dockerfile のベースイメージ (GHCR・GCR) は docker datasource が公開日時を取得できず、既定 (timestamp-required) では更新が無期限に保留されるので、公開日時が無くても更新する (7 日の猶予は置けない)",
+      "description": "Dockerfile のベースイメージのうち GHCR・GCR のものは docker datasource が公開日時を取得できず、既定 (timestamp-required) では更新が無期限に保留されるので、公開日時が無くても更新する (7 日の猶予は置けない)。Docker Hub のイメージは公開日時が取れないときに保留したままにする",
       "matchDatasources": [
         "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/**",
+        "gcr.io/**"
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "PR の乱立を防ぐため、major 以外 (Docker のベースイメージ・node・pnpm を含む) の更新を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
+      "description": "PR の乱立を防ぐため、major 以外の版の更新を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
       "matchUpdateTypes": [
         "minor",
-        "patch",
-        "pin",
-        "digest",
-        "pinDigest"
+        "patch"
       ],
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch",
       "automerge": true,
       "automergeType": "pr",
       "updateNotScheduled": true
+    },
+    {
+      "description": "node・pnpm は mise.toml と Dockerfile の更新候補の公開日時を別々に判定するので、片方だけが上がると docker-pins の検査で CI が失敗する。それで他の依存の自動 merge まで止めないよう、上の集約 PR と同じ扱いのまま別の PR に分ける",
+      "matchDepNames": [
+        "node",
+        "pnpm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "node and pnpm",
+      "groupSlug": "node-pnpm"
+    },
+    {
+      "description": "版の変わらない digest の更新は、tag の付け替え (乗っ取られた action の公開でよく起きる) でも起きるので人手でレビューする。参照を新しく固定する pin も、固定する対象を人が確かめる。自動で merge しない更新が上の集約 PR に入ると集約 PR 全体が自動で merge されなくなるので、別の PR に分ける",
+      "matchUpdateTypes": [
+        "pin",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review"
+    },
+    {
+      "description": "GHCR・GCR のベースイメージは公開日時が無く 7 日の猶予を置けないので、版の更新も人手でレビューする PR に入れる (自動で merge しないので、上の集約 PR と違い schedule の外では更新しない)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/**",
+        "gcr.io/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review",
+      "automerge": false,
+      "updateNotScheduled": false
     },
     {
       "description": "major は自動で merge せず、人手でレビューする。node・pnpm の major は、mise.toml・Dockerfile・web/package.json で版がずれないよう、同じ回に候補になったものを 1 つの PR にまとめる",

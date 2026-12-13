@@ -78,6 +78,11 @@ run = [
   "uv run --locked ruff format .",
 ]
 
+[tasks.install-web]
+description = "web UI の依存を web/pnpm-lock.yaml どおりに入れる。web UI のタスクが先に実行する"
+# ブランチの切り替えで pnpm-lock.yaml が変わっても、古い node_modules のまま検査や build を続けないよう、毎回 lockfile と揃える。
+run = "pnpm --dir web install --frozen-lockfile"
+
 [tasks.dev-web]
 description = "web UI の開発サーバーを http://127.0.0.1:4321/static/ で起動する。/api への要求は mise run dev のサーバーへ送る"
 depends = ["openapi-types"]
@@ -86,6 +91,7 @@ run = "pnpm run dev"
 
 [tasks.openapi-types]
 description = "API の OpenAPI から、web UI の TypeScript の型 (web/src/lib/schema.d.ts) を生成する。lint-web が先に実行する"
+depends = ["install-web"]
 # OpenAPI の生成は Deco に接続しないが、settings は import 時に必須の環境変数を検証するので、ダミーの値を渡す。
 run = """
 #!/usr/bin/env bash
@@ -113,11 +119,13 @@ exit "$status"
 
 [tasks.format-web]
 description = "web UI のファイルを整形し、import と CSS のプロパティを並べ替える"
+depends = ["install-web"]
 dir = "{{config_root}}/web"
 run = "pnpm run format"
 
 [tasks.build-web]
 description = "web UI をビルドし、API が /static/ で配信する api/src/api/static に置く"
+depends = ["install-web"]
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
@@ -200,6 +208,42 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
   done
 done
 """
+
+[tasks.check-docker-pins]
+description = "Dockerfile の node のイメージと pnpm の配布物が、mise.lock の node・pnpm と同じ版か検査する"
+# Renovate は mise.toml と Dockerfile の更新候補を別々に選ぶ (Docker Hub の tag が公開から 7 日に満たないと、mise 側だけが上がる) ので、
+# 片方だけを上げた変更をこの検査 (docker-pins hook) で止める。
+run = '''
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# ///
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+tools = tomllib.loads(Path("mise.lock").read_text(encoding="utf-8"))["tools"]
+dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+(node,) = tools["node"]
+(pnpm,) = tools["pnpm"]
+errors = []
+node_tags = re.findall(r"^FROM node:(\S+?)-", dockerfile, flags=re.MULTILINE)
+if node_tags != [node["version"]]:
+    errors.append(f"node image {node_tags} != mise.lock node {node['version']}")
+pnpm_assets = set(
+    re.findall(r"--checksum=(sha256:[0-9a-f]+)\s*\\\s*(https://github\.com/pnpm/\S+)", dockerfile)
+)
+locked_assets = {
+    (pnpm[f"platforms.{platform}"]["checksum"], pnpm[f"platforms.{platform}"]["url"])
+    for platform in ("linux-x64", "linux-arm64")
+}
+if pnpm_assets != locked_assets:
+    errors.append(f"pnpm assets {sorted(pnpm_assets)} != mise.lock {sorted(locked_assets)}")
+for error in errors:
+    print(f"Dockerfile does not match mise.lock: {error}", file=sys.stderr)
+sys.exit(1 if errors else 0)
+'''
 
 [tasks.clean]
 description = "キャッシュと coverage の生成物を削除する"
