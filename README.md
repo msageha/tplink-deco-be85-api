@@ -438,7 +438,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 `mise.toml` の `[tools]` を手で変更したら `mise lock` を実行して `mise.lock` を追従させ、両方を同じ commit に
 含めます。CI の mise-action は `mise.lock` があると `mise install --locked` でインストールするため、`mise.lock` が
-古いままだと CI の `prek`・`verify`・`gitleaks` job で失敗します。
+古いままだと、全ツールを入れる CI の `prek` job で失敗します (`verify`・`gitleaks` job は自分が使うツールだけを入れます)。
 
 ### 依存関係の更新 (Renovate)
 
@@ -452,7 +452,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
 - `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
   `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージと pnpm は Dockerfile manager と
-  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR で両方を上げます。
+  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます (公開日時は別々に判定されるので、片方だけが先に上がることがあります)。
 - `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
@@ -466,9 +466,10 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、開いたままの更新 PR への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く)。major 以外の更新 (ベースイメージ・node・pnpm を含む) は 1 つの PR に
-集約し、`minimumReleaseAge` (7 日) 経過後 (ベースイメージは猶予期間なし)、Renovate が全 status check の成功を確かめて自動マージします
-(`platformAutomerge: false`。GitHub の auto-merge は使いません)。major は個別 PR で人手レビューします。
+更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、major の PR への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く)。major 以外の更新 (ベースイメージ・node・pnpm を含む) は 1 つの PR に
+集約し、`minimumReleaseAge` (7 日) 経過後 (公開日時を取れない GHCR・GCR のベースイメージは猶予期間なし)、Renovate が全 status check の成功を確かめて自動マージします
+(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
+この時間帯の外でも更新・merge します。major は個別 PR で人手レビューします。
 
 ### CI
 
@@ -820,6 +821,8 @@ Docker イメージを build し、read-only・capability なしで起動して 
 API の開発サーバーを http://127.0.0.1:8000 で起動する。ソースを変えると自動で再起動する。PASSWORD・TPLINK_EMAIL は fnox.toml から復号して渡す
 
 ## `dev-web`
+
+- Depends: openapi-types
 
 - **Usage:** `dev-web`
 

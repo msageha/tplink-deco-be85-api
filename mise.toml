@@ -4,7 +4,7 @@
 [tools]
 uv = "0.13.10"
 prek = "0.5.12"
-# actionlint の後継の fork。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
+# actionlint から派生し、その検査を含む workflow の linter。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
 "aqua:jdx/jactionlint" = "2.7.0"
 dprint = "0.65.0"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
@@ -80,6 +80,7 @@ run = [
 
 [tasks.dev-web]
 description = "web UI の開発サーバーを http://127.0.0.1:4321/static/ で起動する。/api への要求は mise run dev のサーバーへ送る"
+depends = ["openapi-types"]
 dir = "{{config_root}}/web"
 run = "pnpm run dev"
 

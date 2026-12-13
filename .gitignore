@@ -78,4 +78,11 @@ htmlcov/
 Thumbs.db
 *.swp
 *.swo
+*.bak
+.idea/
+.vscode/
 *.log
+tmp/
+.tmp/
+CLAUDE.local.md
+.claude/settings.local.json

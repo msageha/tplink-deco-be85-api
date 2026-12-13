@@ -40,7 +40,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "PR の乱立を防ぐため、major 以外 (Docker のベースイメージ・node・pnpm を含む) の更新を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。node・pnpm は mise.toml と Dockerfile の両方がこの PR で上がる",
+      "description": "PR の乱立を防ぐため、major 以外 (Docker のベースイメージ・node・pnpm を含む) の更新を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
       "matchUpdateTypes": [
         "minor",
         "patch",
@@ -51,10 +51,11 @@
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch",
       "automerge": true,
-      "automergeType": "pr"
+      "automergeType": "pr",
+      "updateNotScheduled": true
     },
     {
-      "description": "major は猶予期間だけでは供給網攻撃を防ぎきれず、破壊的変更を含むので、個別の PR で人手でレビューする。node・pnpm の major は mise.toml と Dockerfile の両方を 1 つの PR で上げる",
+      "description": "major は自動で merge せず、人手でレビューする。node・pnpm の major は、mise.toml・Dockerfile・web/package.json で版がずれないよう、同じ回に候補になったものを 1 つの PR にまとめる",
       "matchDepNames": [
         "node",
         "pnpm"
@@ -66,13 +67,14 @@
       "groupSlug": "node-pnpm-major"
     },
     {
-      "description": "lock file maintenance には公開日時が無く minimumReleaseAge の判定が常に pending になるので、7 日の猶予は api/pyproject.toml の exclude-newer と web/pnpm-workspace.yaml の minimumReleaseAge で守り、CI が通れば自動で merge する",
+      "description": "lock file maintenance には公開日時が無く minimumReleaseAge の判定が常に pending になるので、7 日の猶予は api/pyproject.toml の exclude-newer と web/pnpm-workspace.yaml の minimumReleaseAge で守り、CI が通れば自動で merge する (schedule の外でも merge できるよう updateNotScheduled を有効にする)",
       "matchUpdateTypes": [
         "lockFileMaintenance"
       ],
       "minimumReleaseAge": null,
       "automerge": true,
-      "automergeType": "pr"
+      "automergeType": "pr",
+      "updateNotScheduled": true
     }
   ],
   "customManagers": [

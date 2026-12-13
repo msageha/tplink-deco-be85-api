@@ -10,7 +10,7 @@ repos:
     rev: v6.0.0
     hooks:
       # ファイルを書き換える hook は commit 時だけに実行する。push 時は push する commit ではなく作業ツリーを見るので、
-      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の整形の検査は lint・lint-web hook が行う。
+      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の Python と web/ の整形の検査は lint・lint-web hook が行う。
       - id: trailing-whitespace
         stages: [pre-commit]
       - id: end-of-file-fixer

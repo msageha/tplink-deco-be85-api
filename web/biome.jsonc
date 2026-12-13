@@ -146,11 +146,11 @@
             "noUnresolvedImports": "off"
           },
           "style": {
-            // Astro のコンポーネントは default export なので、ファイル名を export 名と照合できない。Astro の慣習の PascalCase を許す。
+            // Astro のコンポーネントは default export なので、ファイル名を export 名と照合できない。Astro の慣習の PascalCase のコンポーネント名と、URL になる kebab-case のページ名を許す。
             "useFilenamingConvention": {
               "level": "on",
               "options": {
-                "filenameCases": ["camelCase", "kebab-case", "PascalCase"]
+                "filenameCases": ["kebab-case", "PascalCase"]
               }
             }
           }

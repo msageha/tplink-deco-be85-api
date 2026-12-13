@@ -15,8 +15,6 @@ from typing import NamedTuple
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
 from Crypto.PublicKey import ECC
-
-# pycryptodome は EccPoint を ECC の公開 API として文書化しているが、型の上では re-export していない (4.4.0)。
 from Crypto.PublicKey.ECC import EccPoint
 
 _CURVE = "p256"
