@@ -453,7 +453,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
 - `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
   `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージと pnpm は Dockerfile manager と
-  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます。公開日時は別々に判定されるので片方だけが先に上がることがありますが、その PR は `docker-pins` hook (`mise run check-docker-pins`) の検査で CI が失敗して自動ではマージされず、もう片方も上がる次の更新で通ります。
+  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます。公開日時は別々に判定されるので片方だけが先に上がることがありますが、その PR は `docker-pins` hook (`mise run check-docker-pins`) の検査で CI が失敗して自動ではマージされず、両方が同じ版に揃った更新で通ります。
 - `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
@@ -472,7 +472,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 (`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
 この時間帯の外でも更新・merge します。版の変わらない digest の更新と pin は、tag を別の commit や image に付け替えたとき
 (乗っ取られた action やイメージの公開を含む) に起きるので、GHCR・GCR のベースイメージの版の更新とともに別の 1 つの PR にまとめ、人手でレビューします。
-major は個別 PR で人手レビューします。
+node・pnpm 以外の major は個別 PR で人手レビューします。
 
 ### CI
 
