@@ -7,13 +7,14 @@ import { useConfirmedWrite, type Write } from "@/components/useConfirmedWrite";
 import { WifiCredentials } from "@/components/WifiCredentials";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { api, unwrap } from "@/lib/api";
-import { isRecord } from "@/lib/record";
 import type { components } from "@/lib/schema";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 import { diffSettings, type EditableSettings, readNetwork } from "@/lib/wifi";
 
 type WifiBand = components["schemas"]["WifiBand"];
 type WifiNetwork = components["schemas"]["WifiNetwork"];
+type WifiBandConfig = components["schemas"]["WifiBandConfig"];
+type WifiNetworkConfig = components["schemas"]["WifiNetworkConfig"];
 
 const BAND_LABELS: Record<WifiBand, string> = {
   band2_4: "2.4 GHz",
@@ -21,10 +22,17 @@ const BAND_LABELS: Record<WifiBand, string> = {
   band6: "6 GHz",
 };
 const NETWORK_LABELS: Record<WifiNetwork, string> = { host: "家族用", guest: "ゲスト" };
-const NETWORK_HINTS: Record<WifiNetwork, string> = {
-  host: "家の機器をつなぐ",
-  guest: "来客用",
-};
+
+/** ネットワークの用途。ゲストは、家の機器との通信を遮断しているか (host_isolation) も添える */
+function networkHint(network: WifiNetwork, hostIsolation: boolean | null | undefined): string {
+  if (network === "host") {
+    return "家の機器をつなぐ";
+  }
+  if (hostIsolation === true) {
+    return "来客用。家の機器とは分けています";
+  }
+  return hostIsolation === false ? "来客用。家の機器にもつながります" : "来客用";
+}
 // 帯域ごとの向き・不向きを、使う人が選べる言葉で添える。
 const BAND_HINTS: Record<WifiBand, string> = {
   band2_4: "壁越しや離れた部屋でもつながりやすい",
@@ -34,19 +42,23 @@ const BAND_HINTS: Record<WifiBand, string> = {
 // ルーターが返す暗号化方式の値を、画面の表記にする。ほかの値は大文字にして出す。
 const SECURITY_LABELS: Record<string, string> = {
   wpa2: "WPA2 (標準)",
+  "wpa2+wpa": "WPA/WPA2 (古い機器もつながる)",
   wpa3: "WPA3 (より安全)",
   owe: "OWE (パスワードなしで暗号化)",
   none: "なし (暗号化しない)",
 };
 
 function securityLabel(encryption: string | null): string {
-  return encryption === null ? "不明" : (SECURITY_LABELS[encryption] ?? encryption.toUpperCase());
+  if (encryption === null) {
+    return "不明";
+  }
+  const label = Object.hasOwn(SECURITY_LABELS, encryption)
+    ? SECURITY_LABELS[encryption]
+    : undefined;
+  return label ?? encryption.toUpperCase();
 }
+const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
-
-function isWifiBand(value: string): value is WifiBand {
-  return Object.hasOwn(BAND_LABELS, value);
-}
 
 async function loadWireless(signal: AbortSignal) {
   return unwrap(await api.GET("/api/wireless", { signal }));
@@ -58,7 +70,7 @@ function BandCard({
   onWrite,
 }: {
   band: WifiBand;
-  networks: Record<string, unknown>;
+  networks: WifiBandConfig;
   onWrite: (write: Write) => void;
 }) {
   return (
@@ -69,7 +81,7 @@ function BandCard({
       </div>
       {NETWORKS.map((network) => {
         const current = networks[network];
-        return isRecord(current) ? (
+        return current ? (
           <NetworkSettings
             band={band}
             current={current}
@@ -91,18 +103,20 @@ function NetworkSettings({
 }: {
   band: WifiBand;
   network: WifiNetwork;
-  current: Record<string, unknown>;
+  current: WifiNetworkConfig;
   onWrite: (write: Write) => void;
 }) {
   // 編集を始めた時点の値。変更した項目はこれと比べて決める (自動更新で current が変わっても、触っていない項目を書かない)。
   const [editBase, setEditBase] = useState<EditableSettings | null>(null);
-  const { enabled, hidden, ssid, password, encryption, open, qrText } = readNetwork(band, current);
+  const { enabled, hidden, ssid, password, encryption, open, qrText } = readNetwork(current);
+  const ssidLabel =
+    ssid === null ? "名前を読み取れませんでした" : ssid || "名前が設定されていません";
   const editButton = useRef<HTMLButtonElement>(null);
   const ssidInput = useRef<HTMLInputElement>(null);
 
   // フォームを開いたら名前の欄へ、閉じたら「変更」のボタンへフォーカスを移す (押したボタンが消えて行き先を失わないため)。
   function openEdit() {
-    setEditBase({ ssid, hidden });
+    setEditBase({ ssid: ssid ?? "", hidden });
     requestAnimationFrame(() => ssidInput.current?.focus());
   }
 
@@ -117,7 +131,7 @@ function NetworkSettings({
     const action = currentlyEnabled ? "無効" : "有効";
     onWrite({
       title: `${label} を${action}にする`,
-      description: `${label} (名前: ${ssid || "なし"}、セキュリティ: ${securityLabel(encryption)}) を${action}にします。${
+      description: `${label} (名前: ${ssidLabel}、セキュリティ: ${securityLabel(encryption)}) を${action}にします。${
         currentlyEnabled
           ? "この Wi-Fi につないでいる機器は、つながらなくなります。いまこの画面を見ている機器がこの Wi-Fi につながっている場合は、この画面も使えなくなります。"
           : ""
@@ -144,7 +158,7 @@ function NetworkSettings({
     }
     const { settings, changes, conflicts } = diffSettings({
       base: editBase,
-      current: { ssid, hidden },
+      current: { ssid: ssid ?? "", hidden },
       input: {
         ssid: String(form.get("ssid") ?? ""),
         password: String(form.get("password") ?? ""),
@@ -180,9 +194,10 @@ function NetworkSettings({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-semibold text-sm">{NETWORK_LABELS[network]} Wi-Fi</p>
-          <p className="truncate font-bold text-lg">{ssid || "名前が設定されていません"}</p>
+          <p className="truncate font-bold text-lg">{ssidLabel}</p>
           <p className="muted text-sm">
-            {NETWORK_HINTS[network]} ・ セキュリティ: {securityLabel(encryption)}
+            {networkHint(network, current.host_isolation)} ・ セキュリティ:{" "}
+            {securityLabel(encryption)}
             {hidden ? " ・ 名前を隠しています" : ""}
           </p>
         </div>
@@ -199,7 +214,7 @@ function NetworkSettings({
         open={open}
         password={password}
         qrText={qrText}
-        ssid={ssid}
+        ssid={ssid ?? ""}
       />
       {editBase === null ? (
         <button
@@ -276,11 +291,12 @@ export function Wireless() {
       <WriteResultMessage result={result} />
       <LoadView onRetry={reload} state={state}>
         {(wlan) => {
-          const cards = Object.entries(wlan).flatMap(([band, networks]) =>
-            isWifiBand(band) && isRecord(networks)
+          const cards = BANDS.flatMap((band) => {
+            const networks = wlan[band];
+            return networks
               ? [<BandCard band={band} key={band} networks={networks} onWrite={request} />]
-              : [],
-          );
+              : [];
+          });
           return cards.length === 0 ? (
             <p className="muted text-sm">
               ルーターの応答に表示できる Wi-Fi の設定がありません。「上級者向け」の GET

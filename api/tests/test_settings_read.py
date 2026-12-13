@@ -66,7 +66,6 @@ _READ_ENDPOINTS = [
     _ReadEndpoint("/api/network/fast-xmit", "admin/network?form=fast_xmit_setting"),
     _ReadEndpoint("/api/network/vlan", "admin/network?form=vlan"),
     _ReadEndpoint("/api/network/ddns", "admin/cloud?form=ddns", "get"),
-    _ReadEndpoint("/api/wireless", "admin/wireless?form=wlan"),
     _ReadEndpoint(
         "/api/wireless/power",
         "admin/wireless?form=power",
@@ -151,22 +150,6 @@ def test_read_endpoint_returns_router_fields(
     assert {(c.path, c.operation, as_json(c.params)) for c in stack.router.calls} == {
         (read.router_path, read.operation, as_json(read.params))
     }
-
-
-def test_wireless_returns_ssid_and_password_in_base64(stack: Stack) -> None:
-    wlan = {
-        "band5_1": {
-            "host": {"enable": True, "ssid": "SG9tZQ==", "password": "c2VjcmV0"},
-            "guest": {"enable": False, "ssid": "R3Vlc3Q=", "password": ""},
-        }
-    }
-    stack.reset()
-    stack.router.respond_result("admin/wireless?form=wlan", result=wlan)
-
-    response = stack.api.get("/api/wireless")
-
-    assert response.status_code == 200
-    assert as_json(response.json()) == as_json(wlan)
 
 
 @given(log_types=json_values, style=ok_envelope_styles)

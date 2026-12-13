@@ -1,7 +1,8 @@
 """
-Wi-Fi 設定の書き込み: POST /api/wireless (ON / OFF) と POST /api/wireless/config。
+Wi-Fi 設定: GET /api/wireless と、書き込みの POST /api/wireless (ON / OFF)・POST /api/wireless/config。
 
-どちらも Deco アプリと同じ TMP の経路 (wlan の write の opcode) で書き込む。
+読み取りは luci の Wi-Fi の設定に、Deco アプリと同じ TMP の経路だけが返す設定を合わせる。
+書き込みはどちらも TMP の経路 (wlan の write の opcode) で行う。
 """
 
 from base64 import b64encode
@@ -564,3 +565,59 @@ def test_config_with_text_not_valid_unicode_is_rejected_without_writing(
     assert response.status_code == 422
     assert stack.router.arrivals == []
     assert stack.app.calls == []
+
+
+def test_wireless_returns_plain_credentials_with_security_from_the_app_path(
+    stack: Stack,
+) -> None:
+    stack.reset()
+    stack.router.respond_result(
+        "admin/wireless?form=wlan",
+        result={
+            "band5_1": {
+                "host": {
+                    "ssid": _b64("Home"),
+                    "password": _b64("secret"),
+                    "channel": 48,
+                },
+                "guest": {"ssid": _b64("Guest"), "password": ""},
+            },
+            "mlo": {"host": {"ssid": _b64("Multi"), "password": _b64("mlo-pw")}},
+        },
+    )
+    stack.app.respond_result(
+        _WLAN_READ,
+        result={
+            "band5_1": {
+                "host": {"encryption_mode": "wpa2", "enable_wpa3": False, "ssid": "x"},
+                "guest": {
+                    "encryption_mode": "owe",
+                    "enable_wpa3": True,
+                    "host_isolation": True,
+                },
+                "radio": {"channel": "0"},
+            }
+        },
+    )
+
+    response = stack.api.get("/api/wireless")
+
+    assert response.status_code == 200
+    body = response.json()
+    # luci の値 (平文にした ssid / password と、TMP の radio とは違う channel) に、TMP の暗号化と分離を足す。
+    assert {k: v for k, v in body["band5_1"]["host"].items() if v is not None} == {
+        "ssid": "Home",
+        "password": "secret",
+        "channel": 48,
+        "encryption_mode": "wpa2",
+        "enable_wpa3": False,
+    }
+    assert {k: v for k, v in body["band5_1"]["guest"].items() if v is not None} == {
+        "ssid": "Guest",
+        "password": "",
+        "encryption_mode": "owe",
+        "enable_wpa3": True,
+        "host_isolation": True,
+    }
+    assert body["mlo"]["host"]["ssid"] == "Multi"
+    assert body["mlo"]["host"]["password"] == "mlo-pw"

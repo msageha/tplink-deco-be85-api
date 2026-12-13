@@ -1,10 +1,10 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
 from api import DecoService, WebFiles, router
@@ -57,6 +57,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(router)
+
+
+@app.middleware("http")
+async def no_store_api_responses(  # noqa: PLR0917 - Starlette が位置引数で呼ぶ
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    # 応答はルーターの今の状態で、Wi-Fi などのパスワードやルーターの応答 (502 の detail) を含みうるので、
+    # ブラウザや途中の中継に保存させない。例外の応答にも付けるため、route ではなくここで付ける。
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.mount("/static", WebFiles(), name="web")
 
 

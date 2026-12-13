@@ -208,6 +208,7 @@ def test_name_that_cannot_be_decoded_is_returned_unchanged(
 
 _optional_text = st.none() | st.text()
 _usage = st.none() | st.floats(allow_nan=False, allow_infinity=False)
+_inet_status = st.none() | st.sampled_from(["online", "offline"]) | st.text()
 
 
 @given(
@@ -217,6 +218,7 @@ _usage = st.none() | st.floats(allow_nan=False, allow_infinity=False)
     mem=_usage,
     wan_ip=_optional_text,
     dial_type=_optional_text,
+    inet_status=st.tuples(_inet_status, _inet_status),
 )
 def test_dashboard_summarizes_router_state(  # noqa: PLR0913 - 生成する入力ごとの引数
     *,
@@ -227,6 +229,7 @@ def test_dashboard_summarizes_router_state(  # noqa: PLR0913 - 生成する入�
     mem: float | None,
     wan_ip: str | None,
     dial_type: str | None,
+    inet_status: tuple[str | None, str | None],
 ) -> None:
     stack.reset()
     stack.router.respond_result(
@@ -243,12 +246,20 @@ def test_dashboard_summarizes_router_state(  # noqa: PLR0913 - 生成する入�
         "admin/network?form=wan_ipv4",
         result={"wan": {"ip_info": {"ip": wan_ip}, "dial_type": dial_type}},
     )
+    ipv4_status, ipv6_status = inet_status
+    stack.router.respond_result(
+        "admin/network?form=internet",
+        result={
+            "ipv4": {"inet_status": ipv4_status},
+            "ipv6": {"inet_status": ipv6_status},
+        },
+    )
 
     response = stack.api.get("/api/dashboard")
 
     assert response.status_code == 200
     summary = response.json()
-    assert summary["internet_online"] is bool(wan_ip)
+    assert summary["internet_online"] is ("online" in inet_status)
     assert summary["wan_ipv4"] == wan_ip
     assert summary["connection_type"] == dial_type
     assert summary["cpu_usage"] == cpu
@@ -277,8 +288,9 @@ def test_dashboard_reads_empty_lua_table_as_no_wan(stack: Stack) -> None:
     stack.router.respond_result(_CLIENT_LIST, result={"client_list": []})
     stack.router.respond_result("admin/network?form=performance", result={})
     stack.router.respond_result("admin/network?form=wan_ipv4", result={"wan": []})
+    stack.router.respond_result("admin/network?form=internet", result={})
 
     response = stack.api.get("/api/dashboard")
 
     assert response.status_code == 200
-    assert response.json()["internet_online"] is False
+    assert response.json()["wan_ipv4"] is None
