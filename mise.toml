@@ -114,11 +114,12 @@ run = """
 #!/usr/bin/env bash
 status=0
 pnpm exec astro check --minimumFailingSeverity hint || status=1
-# biome の exit code には warning と info の診断が反映されない (既定が info の規則がある) ので、SARIF の report に診断が 1 件でもあれば失敗にする。
+# --error-on-warnings でも info の診断は exit code に反映されない (既定が info の規則がある) ので、SARIF の report に診断が 1 件でもあれば失敗にする。
+# SARIF はファイルの位置を持たない診断を載せないので、warning の検出は --error-on-warnings に任せる。
 # biome が失敗したときは report が書かれないことがあるので読まない。
 report="$(mktemp)" || exit 1
 trap 'rm -f "$report"' EXIT
-if pnpm exec biome check --reporter=default --reporter=sarif --reporter-file="$report" .; then
+if pnpm exec biome check --error-on-warnings --reporter=default --reporter=sarif --reporter-file="$report" .; then
   node -e '
 const { runs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
 if (runs.some((run) => run.results.length > 0)) {
@@ -243,7 +244,7 @@ run = [
 
 [tasks.docs]
 description = "README.md のタスク一覧を、mise.toml のタスクの定義から生成し直す。mise.toml か README.md を commit するときは hook が自動で実行する"
-# mise generate task-docs は mise.local.toml や MISE_ENV で読む mise.<env>.toml などの個人の設定のタスクも書き出すので、このリポジトリの mise.toml だけを読ませる。
+# mise generate task-docs は mise.local.toml や MISE_ENV で読む mise.<env>.toml などの個人の設定のタスクも書き出すので、設定ファイルは mise.toml だけを読ませる。
 run = "MISE_ENV= MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise generate task-docs --inject --output README.md"
 
 [hooks]

@@ -463,8 +463,16 @@ class Api:
     ) -> requests.Response:
         return self._session.get(f"{self.base_url}{path}", params=params, timeout=30)
 
-    def post(self, path: str, *, json: Any = None) -> requests.Response:
-        return self._session.post(f"{self.base_url}{path}", json=json, timeout=30)
+    def post(
+        self,
+        path: str,
+        *,
+        json: Any = None,
+        headers: dict[str, str] | None = None,
+    ) -> requests.Response:
+        return self._session.post(
+            f"{self.base_url}{path}", json=json, headers=headers, timeout=30
+        )
 
     def post_bytes(
         self, path: str, *, body: bytes, content_type: str
