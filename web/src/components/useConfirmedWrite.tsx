@@ -1,20 +1,21 @@
 import { type ReactNode, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { isOutcomeUnknown } from "@/lib/api";
-import { errorMessage } from "@/lib/useLoad";
+import { describeProblem, isOutcomeUnknown, type Problem } from "@/lib/errors";
 
 /** 確かめてから送る書き込み。確認の画面に出す説明と、送る要求の組 */
 export interface Write<T> {
   title: string;
   description: ReactNode;
   confirmLabel: string;
+  /** 通信を止める・元に戻せない操作か。確定のボタンを警告の色にする */
+  destructive: boolean;
   send: () => Promise<T>;
 }
 
 export type WriteResult<T> =
   | { ok: true; title: string; data: T }
-  | { ok: false; title: string; message: string };
+  | { ok: false; title: string; problem: Problem };
 
 /**
  * 実機の設定を変える要求を、確認のダイアログで確かめてから送る。
@@ -41,15 +42,20 @@ export function useConfirmedWrite<T>(onPossibleChange?: () => void): {
       setResult({ ok: true, title: pending.title, data });
       onPossibleChange?.();
     } catch (error) {
+      const problem = describeProblem(error);
       if (isOutcomeUnknown(error)) {
         setResult({
           ok: false,
           title: pending.title,
-          message: `応答を受け取れず、反映されたかは分かりません。現在の値を確かめてください (${errorMessage(error)})`,
+          problem: {
+            ...problem,
+            summary:
+              "応答がなかったため、変更が反映されたか分かりません。画面に出ている今の設定を確かめてください。",
+          },
         });
         onPossibleChange?.();
       } else {
-        setResult({ ok: false, title: pending.title, message: errorMessage(error) });
+        setResult({ ok: false, title: pending.title, problem });
       }
     } finally {
       setSending(false);
@@ -60,6 +66,7 @@ export function useConfirmedWrite<T>(onPossibleChange?: () => void): {
   const dialog = (
     <ConfirmDialog
       confirmLabel={sending ? "送信中…" : (pending?.confirmLabel ?? "")}
+      destructive={pending?.destructive ?? false}
       disabled={sending}
       onCancel={() => setPending(null)}
       onConfirm={confirm}

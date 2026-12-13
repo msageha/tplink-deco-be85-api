@@ -1,24 +1,50 @@
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useRef, useState } from "react";
 
+import { EnableSwitch } from "@/components/EnableSwitch";
 import { LoadView } from "@/components/LoadView";
+import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite, type Write } from "@/components/useConfirmedWrite";
+import { WifiCredentials } from "@/components/WifiCredentials";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { api, unwrap } from "@/lib/api";
-import { decodeBase64Text } from "@/lib/format";
 import { isRecord } from "@/lib/record";
 import type { components } from "@/lib/schema";
-import { useLoad } from "@/lib/useLoad";
+import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
+import { diffSettings, type EditableSettings, readNetwork } from "@/lib/wifi";
 
 type WifiBand = components["schemas"]["WifiBand"];
 type WifiNetwork = components["schemas"]["WifiNetwork"];
-type WirelessSettings = components["schemas"]["WirelessSettings"];
 
 const BAND_LABELS: Record<WifiBand, string> = {
   band2_4: "2.4 GHz",
   band5_1: "5 GHz",
   band6: "6 GHz",
 };
-const NETWORK_LABELS: Record<WifiNetwork, string> = { host: "通常", guest: "ゲスト" };
+const NETWORK_LABELS: Record<WifiNetwork, string> = { host: "家族用", guest: "ゲスト" };
+const NETWORK_HINTS: Record<WifiNetwork, string> = {
+  host: "家の機器をつなぐ",
+  guest: "来客用。家の機器とは分けられています",
+};
+// 帯域ごとの向き・不向きを、使う人が選べる言葉で添える。
+const BAND_HINTS: Record<WifiBand, string> = {
+  band2_4: "壁越しや離れた部屋でもつながりやすい",
+  band5_1: "近くの部屋で速い",
+  band6: "対応する新しい機器で最も速い",
+};
+// ルーターが返す暗号化方式の値を、画面の表記にする。ほかの値は大文字にして出す。
+const SECURITY_LABELS: Record<string, string> = {
+  wpa2: "WPA2 (標準)",
+  wpa3: "WPA3 (より安全)",
+  owe: "OWE (パスワードなしで暗号化)",
+  none: "なし (暗号化しない)",
+};
+
+function securityLabel(encryption: string): string {
+  // readNetwork は、ルーターが方式を返さないとき「不明」を返す。
+  return encryption === "不明"
+    ? encryption
+    : (SECURITY_LABELS[encryption] ?? encryption.toUpperCase());
+}
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
 
 function isWifiBand(value: string): value is WifiBand {
@@ -39,8 +65,11 @@ function BandCard({
   onWrite: (write: Write<unknown>) => void;
 }) {
   return (
-    <section className="card space-y-4">
-      <h2 className="font-semibold">{BAND_LABELS[band]}</h2>
+    <section className="card space-y-3">
+      <div>
+        <h2 className="card-title">{BAND_LABELS[band]}</h2>
+        <p className="muted text-sm">{BAND_HINTS[band]}</p>
+      </div>
       {NETWORKS.map((network) => {
         const current = networks[network];
         return isRecord(current) ? (
@@ -68,13 +97,22 @@ function NetworkSettings({
   current: Record<string, unknown>;
   onWrite: (write: Write<unknown>) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  // 応答に有効状態が無いときは不明として、切り替えを出さない (反転する元の値が分からない)。
-  const enabled = typeof current["enable"] === "boolean" ? current["enable"] : null;
-  const hidden = current["enable_hide_ssid"] === true;
-  const ssid = typeof current["ssid"] === "string" ? decodeBase64Text(current["ssid"]) : "";
-  const encryption =
-    typeof current["encryption_mode"] === "string" ? current["encryption_mode"] : "不明";
+  // 編集を始めた時点の値。変更した項目はこれと比べて決める (自動更新で current が変わっても、触っていない項目を書かない)。
+  const [editBase, setEditBase] = useState<EditableSettings | null>(null);
+  const { enabled, hidden, ssid, password, encryption, open, qrText } = readNetwork(band, current);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const ssidInput = useRef<HTMLInputElement>(null);
+
+  // フォームを開いたら名前の欄へ、閉じたら「変更」のボタンへフォーカスを移す (押したボタンが消えて行き先を失わないため)。
+  function openEdit() {
+    setEditBase({ ssid, hidden });
+    requestAnimationFrame(() => ssidInput.current?.focus());
+  }
+
+  function closeEdit() {
+    setEditBase(null);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
   const label = `${BAND_LABELS[band]} の${NETWORK_LABELS[network]} Wi-Fi`;
   const idPrefix = `${band}-${network}`;
 
@@ -82,8 +120,13 @@ function NetworkSettings({
     const action = currentlyEnabled ? "無効" : "有効";
     onWrite({
       title: `${label} を${action}にする`,
-      description: `${label} (SSID: ${ssid || "なし"}、暗号化: ${encryption}) を${action}にします。`,
+      description: `${label} (名前: ${ssid || "なし"}、セキュリティ: ${securityLabel(encryption)}) を${action}にします。${
+        currentlyEnabled
+          ? "この Wi-Fi につないでいる機器は、つながらなくなります。いまこの画面を見ている機器がこの Wi-Fi につながっている場合は、この画面も使えなくなります。"
+          : ""
+      }`,
       confirmLabel: `${action}にする`,
+      destructive: currentlyEnabled,
       send: () =>
         api
           .POST("/api/wireless", { body: { band, network, enable: !currentlyEnabled } })
@@ -99,109 +142,141 @@ function NetworkSettings({
     if (passwordInput instanceof HTMLInputElement) {
       passwordInput.value = "";
     }
-    const newSsid = String(form.get("ssid") ?? "");
-    const password = String(form.get("password") ?? "");
-    const newHidden = form.get("enable_hide_ssid") === "on";
-    const settings: WirelessSettings = {};
-    const changes: string[] = [];
-    if (newSsid !== ssid) {
-      settings.ssid = newSsid;
-      changes.push(`SSID を「${newSsid}」に`);
-    }
-    if (password !== "") {
-      settings.password = password;
-      changes.push("パスワードを新しい値に");
-    }
-    if (newHidden !== hidden) {
-      settings.enable_hide_ssid = newHidden;
-      changes.push(newHidden ? "SSID を隠すように" : "SSID を公開するように");
-    }
-    if (changes.length === 0) {
-      setEditing(false);
+    if (editBase === null) {
       return;
     }
+    const { settings, changes, conflicts } = diffSettings({
+      base: editBase,
+      current: { ssid, hidden },
+      input: {
+        ssid: String(form.get("ssid") ?? ""),
+        password: String(form.get("password") ?? ""),
+        hidden: form.get("enable_hide_ssid") === "on",
+      },
+    });
+    if (changes.length === 0) {
+      closeEdit();
+      return;
+    }
+    const conflictNote =
+      conflicts.length === 0
+        ? ""
+        : ` 編集を始めた後に、ルーター側でも ${conflicts.join("・")} が変わっています。`;
     onWrite({
       title: `${label} の設定を変える`,
-      description: `${label} の ${changes.join("、")}変更します。`,
+      description: `${label} の${changes.join("、")}変更します。つないでいる機器は一度切れ、新しい設定でつなぎ直す必要があります (この画面を見ている機器も含みます)。${conflictNote}`,
       confirmLabel: "変更する",
-      send: () =>
-        api.POST("/api/wireless/config", { body: { band, network, settings } }).then(unwrap),
+      destructive: false,
+      // 自動更新や書き込み後の読み直しはフォームを残すので、送れたときに閉じる。
+      send: async () => {
+        const updated = unwrap(
+          await api.POST("/api/wireless/config", { body: { band, network, settings } }),
+        );
+        closeEdit();
+        return updated;
+      },
     });
   }
 
   return (
-    <div className="space-y-2 border-slate-100 border-t pt-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="w-14 text-slate-500 text-sm">{NETWORK_LABELS[network]}</span>
-        <span className="font-medium">{ssid || "-"}</span>
-        <span className={enabled ? "text-emerald-700 text-sm" : "text-slate-500 text-sm"}>
-          {enabled === null ? "状態不明" : enabled ? "有効" : "無効"}
-        </span>
-        <span className="text-slate-500 text-xs">暗号化: {encryption}</span>
-        <div className="ml-auto flex gap-2">
-          {enabled === null ? null : (
-            <button className="button" onClick={() => toggle(enabled)} type="button">
-              {enabled ? "無効にする" : "有効にする"}
-            </button>
-          )}
-          <button
-            aria-expanded={editing}
-            className="button"
-            onClick={() => setEditing(!editing)}
-            type="button"
-          >
-            編集
-          </button>
+    <div className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold text-sm">{NETWORK_LABELS[network]} Wi-Fi</p>
+          <p className="truncate font-bold text-lg">{ssid || "名前が設定されていません"}</p>
+          <p className="muted text-sm">
+            {NETWORK_HINTS[network]} ・ セキュリティ: {securityLabel(encryption)}
+            {hidden ? " ・ 名前を隠しています" : ""}
+          </p>
         </div>
+        {enabled === null ? (
+          <span className="badge badge-warn">状態不明</span>
+        ) : (
+          <EnableSwitch enabled={enabled} label={label} onToggle={() => toggle(enabled)} />
+        )}
       </div>
-      {editing ? (
-        <form className="grid items-center gap-2 text-sm sm:grid-cols-[8rem_1fr]" onSubmit={submit}>
-          <label htmlFor={`${idPrefix}-ssid`}>SSID</label>
-          <input
-            className="field"
-            defaultValue={ssid}
-            id={`${idPrefix}-ssid`}
-            name="ssid"
-            required
-          />
-          <label htmlFor={`${idPrefix}-password`}>パスワード</label>
-          <input
-            autoComplete="new-password"
-            className="field"
-            id={`${idPrefix}-password`}
-            name="password"
-            placeholder="変えないときは空のまま"
-            type="password"
-          />
-          <span />
-          <label className="flex items-center gap-2">
-            <input defaultChecked={hidden} name="enable_hide_ssid" type="checkbox" />
-            SSID を隠す
+      {/* 値が変わったら作り直し、表示中のパスワードと開いた QR コードを閉じる */}
+      <WifiCredentials
+        key={`${ssid}\n${password}`}
+        label={label}
+        open={open}
+        password={password}
+        qrText={qrText}
+        ssid={ssid}
+      />
+      {editBase === null ? (
+        <button
+          aria-expanded={false}
+          aria-label={`${label} の名前・パスワードを変更`}
+          className="button w-full sm:w-auto"
+          onClick={openEdit}
+          ref={editButton}
+          type="button"
+        >
+          名前・パスワードを変更
+        </button>
+      ) : (
+        <form
+          className="space-y-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-950"
+          onSubmit={submit}
+        >
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${idPrefix}-ssid`}>Wi-Fi の名前 (SSID)</label>
+            <input
+              className="field"
+              defaultValue={editBase.ssid}
+              id={`${idPrefix}-ssid`}
+              name="ssid"
+              ref={ssidInput}
+              required
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${idPrefix}-password`}>新しいパスワード</label>
+            <input
+              autoComplete="new-password"
+              className="field"
+              id={`${idPrefix}-password`}
+              name="password"
+              placeholder="変えないときは空のまま"
+              type="password"
+            />
+          </div>
+          <label className="flex min-h-11 items-center gap-2 pointer-fine:min-h-9">
+            <input
+              className="h-5 w-5 accent-sky-600"
+              defaultChecked={editBase.hidden}
+              name="enable_hide_ssid"
+              type="checkbox"
+            />
+            名前を隠す (周りの機器の Wi-Fi の一覧に出さない)
           </label>
-          <span />
-          <div className="flex gap-2">
-            <button className="button button-primary" type="submit">
-              確認へ
-            </button>
-            <button className="button" onClick={() => setEditing(false)} type="button">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button className="button" onClick={closeEdit} type="button">
               やめる
+            </button>
+            <button className="button button-primary" type="submit">
+              変更内容を確認する
             </button>
           </div>
         </form>
-      ) : null}
+      )}
     </div>
   );
 }
 
 export function Wireless() {
-  const { state, reload } = useLoad(loadWireless);
+  const { state, reload } = useLoad(loadWireless, { refreshIntervalMs: AUTO_REFRESH_INTERVAL_MS });
   const { request, result, dialog } = useConfirmedWrite<unknown>(reload);
 
   return (
-    <div className="space-y-6">
-      <p className="text-slate-600 text-sm">
-        設定を変えると、その Wi-Fi に接続中の端末は一時的に切断されます。
-      </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="muted text-sm">
+          設定を変えると、その Wi-Fi につないでいる機器は一時的に切れます。
+        </p>
+        <RefreshStatus autoRefresh onRefresh={reload} states={[state]} />
+      </div>
       <WriteResultMessage result={result} />
       <LoadView onRetry={reload} state={state}>
         {(wlan) => {
@@ -211,12 +286,12 @@ export function Wireless() {
               : [],
           );
           return cards.length === 0 ? (
-            <p className="text-slate-500 text-sm">
-              ルーターの応答に表示できる Wi-Fi の設定がありません。「API 操作」の GET /api/wireless
-              で応答を確かめてください。
+            <p className="muted text-sm">
+              ルーターの応答に表示できる Wi-Fi の設定がありません。「上級者向け」の GET
+              /api/wireless で応答を確かめてください。
             </p>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">{cards}</div>
+            <div className="grid gap-4 lg:grid-cols-2">{cards}</div>
           );
         }}
       </LoadView>

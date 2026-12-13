@@ -1,9 +1,13 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import type { ReactNode } from "react";
+
+import { Modal } from "@/components/Modal";
 
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
   confirmLabel: string;
+  /** 通信を止める・元に戻せない操作なら true で、確定のボタンを警告の色にする */
+  destructive: boolean;
   /** 送信中など、確認もキャンセルも受け付けない間は true にする */
   disabled: boolean;
   onConfirm: () => void;
@@ -16,45 +20,21 @@ export function ConfirmDialog({
   open,
   title,
   confirmLabel,
+  destructive,
   disabled,
   onConfirm,
   onCancel,
   children,
 }: ConfirmDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    if (open) {
-      dialog.current?.showModal();
-    } else {
-      dialog.current?.close();
-    }
-  }, [open]);
-
   return (
-    <dialog
-      aria-labelledby={titleId}
-      className="m-auto max-w-lg rounded-lg p-6 shadow-xl backdrop:bg-black/40"
-      // Esc キーで閉じる操作。送信中は閉じさせない。
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!disabled) {
-          onCancel();
-        }
-      }}
-      ref={dialog}
-    >
-      <h2 className="mb-3 font-semibold text-lg" id={titleId}>
-        {title}
-      </h2>
+    <Modal closable={!disabled} onClose={onCancel} open={open} title={title}>
       <div className="mb-6 text-sm">{children}</div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button className="button" disabled={disabled} onClick={onCancel} type="button">
           キャンセル
         </button>
         <button
-          className="button button-danger"
+          className={destructive ? "button button-danger" : "button button-primary"}
           disabled={disabled}
           onClick={onConfirm}
           type="button"
@@ -62,6 +42,6 @@ export function ConfirmDialog({
           {confirmLabel}
         </button>
       </div>
-    </dialog>
+    </Modal>
   );
 }

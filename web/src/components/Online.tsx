@@ -1,11 +1,17 @@
-/** オンライン / オフラインの表示。ルーターが状態を返さなかったときは不明と出す */
+/** オンライン / オフラインのバッジ。ルーターが状態を返さなかったときは不明と出す */
 export function Online({ online }: { online: boolean | null | undefined }) {
   if (online === null || online === undefined) {
-    return <span className="text-slate-500">不明</span>;
+    return <span className="badge badge-off">不明</span>;
   }
   return online ? (
-    <span className="text-emerald-700">● オンライン</span>
+    <span className="badge badge-ok">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      オンライン
+    </span>
   ) : (
-    <span className="text-slate-500">○ オフライン</span>
+    <span className="badge badge-off">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+      オフライン
+    </span>
   );
 }

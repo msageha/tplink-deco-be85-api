@@ -9,7 +9,8 @@ export function formatUsage(ratio: number | null | undefined): string {
 export function decodeBase64Text(value: string): string {
   try {
     const bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // 先頭の U+FEFF も SSID の一部なので、BOM として落とさない。
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (error) {
     // atob は base64 でない文字列で DOMException を、fatal の TextDecoder は UTF-8 でないバイト列で TypeError を投げる。
     if (error instanceof DOMException || error instanceof TypeError) {

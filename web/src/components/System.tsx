@@ -1,13 +1,17 @@
 import { useCallback, useState } from "react";
 
+import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
+import { ProblemText } from "@/components/ProblemText";
+import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { api, unwrap } from "@/lib/api";
+import { describeProblem, type Problem } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import type { components } from "@/lib/schema";
-import { errorMessage, useLoad } from "@/lib/useLoad";
+import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
 type FirmwareStatus = components["schemas"]["FirmwareStatus"];
 
@@ -16,45 +20,52 @@ async function loadDevices(signal: AbortSignal) {
 }
 
 function Reboot() {
-  const { state, reload } = useLoad(loadDevices);
+  const { state, reload } = useLoad(loadDevices, { refreshIntervalMs: AUTO_REFRESH_INTERVAL_MS });
   const { request, result, dialog } = useConfirmedWrite<unknown>();
 
   function reboot(macs: string[] | null, target: string) {
     request({
-      title: `${target}の再起動を要求する`,
-      description: `${target}を再起動します。再起動が終わるまで (数分)、Deco につながる端末はインターネットに接続できません。`,
+      title: `${target}を再起動する`,
+      description: `${target}を再起動します。再起動が終わるまで (数分)、Deco につながる機器はインターネットにつながりません。`,
       confirmLabel: "再起動する",
+      destructive: true,
       send: () => api.POST("/api/reboot", { body: { confirm: true, macs } }).then(unwrap),
     });
   }
 
   return (
     <section className="card space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">再起動</h2>
-        <button
-          className="button button-danger"
-          onClick={() => reboot(null, "すべての Deco ")}
-          type="button"
-        >
-          すべて再起動
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="card-title">Deco の再起動</h2>
+        <RefreshStatus autoRefresh onRefresh={reload} states={[state]} />
       </div>
+      <p className="muted text-sm">
+        つながりにくいなど調子が悪いときに試してください。再起動が終わるまで (数分)、その Deco
+        につながる機器はインターネットにつながりません。
+      </p>
       <WriteResultMessage result={result} />
       <LoadView onRetry={reload} state={state}>
         {(devices) => (
-          <ul className="divide-y divide-slate-100">
+          <ul className="space-y-2">
             {devices.map((device) => {
               const name = device.nickname ?? device.mac ?? "名前の無い Deco";
               const mac = device.mac;
               return (
-                <li className="flex items-center gap-3 py-2 text-sm" key={mac ?? name}>
-                  <span className="font-medium">{name}</span>
-                  <span className="text-slate-500">{device.role ?? ""}</span>
-                  <Online online={device.online} />
+                <li
+                  className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800"
+                  key={mac ?? name}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{name}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <Online online={device.online} />
+                      <span className="muted text-sm">{device.device_model ?? ""}</span>
+                    </div>
+                  </div>
                   {mac ? (
                     <button
-                      className="button ml-auto"
+                      aria-label={`「${name}」を再起動`}
+                      className="button"
                       onClick={() => reboot([mac], `「${name}」`)}
                       type="button"
                     >
@@ -67,15 +78,46 @@ function Reboot() {
           </ul>
         )}
       </LoadView>
+      <button
+        className="button button-danger w-full sm:w-auto"
+        onClick={() => reboot(null, "すべての Deco ")}
+        type="button"
+      >
+        すべての Deco を再起動
+      </button>
       {dialog}
     </section>
   );
 }
 
+const FIRMWARE_TITLE: Column<FirmwareStatus> = {
+  label: "機種",
+  render: (node) => node.device_model ?? "-",
+};
+const FIRMWARE_BADGE: Column<FirmwareStatus> = {
+  label: "更新",
+  render: (node) =>
+    node.need_to_upgrade === null || node.need_to_upgrade === undefined ? (
+      <span className="badge badge-off">不明</span>
+    ) : node.need_to_upgrade ? (
+      <span className="badge badge-warn">新しい版があります</span>
+    ) : (
+      <span className="badge badge-ok">最新です</span>
+    ),
+};
+const FIRMWARE_COLUMNS: Column<FirmwareStatus>[] = [
+  { label: "現在", render: (node) => node.software_ver ?? "-" },
+  { label: "新しい版", render: (node) => node.new_version ?? "-" },
+  {
+    label: "MAC",
+    render: (node) => <span className="font-mono text-sm">{node.mac ?? "-"}</span>,
+  },
+];
+
 type FirmwareCheck =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; problem: Problem }
   | { status: "ok"; data: FirmwareStatus[] };
 
 function Firmware() {
@@ -89,58 +131,44 @@ function Firmware() {
       .then(unwrap)
       .then(
         (data) => setCheck({ status: "ok", data }),
-        (error: unknown) => setCheck({ status: "error", message: errorMessage(error) }),
+        (error: unknown) => setCheck({ status: "error", problem: describeProblem(error) }),
       );
   }
 
   return (
     <section className="card space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">ファームウェア</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="card-title">ソフトウェアの更新 (ファームウェア)</h2>
         <button
           className="button"
           disabled={check.status === "loading"}
           onClick={run}
           type="button"
         >
-          {check.status === "loading" ? "確認中…" : "更新を確認"}
+          {check.status === "loading" ? "確認しています…" : "更新があるか確認する"}
         </button>
       </div>
-      {check.status === "error" && (
-        <p className="text-red-700 text-sm" role="alert">
-          {check.message}
+      {check.status === "idle" ? (
+        <p className="muted text-sm">
+          「更新があるか確認する」を押すと、各 Deco に新しいソフトウェアがあるかを TP-Link
+          のサーバーに問い合わせます (数秒かかります)。
         </p>
-      )}
-      {check.status === "ok" && (
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>機種</th>
-              <th>MAC</th>
-              <th>現在</th>
-              <th>最新</th>
-              <th>更新</th>
-            </tr>
-          </thead>
-          <tbody>
-            {check.data.map((node) => (
-              <tr key={node.mac ?? node.software_ver}>
-                <td>{node.device_model ?? "-"}</td>
-                <td className="font-mono">{node.mac ?? "-"}</td>
-                <td>{node.software_ver ?? "-"}</td>
-                <td>{node.new_version ?? "-"}</td>
-                <td>
-                  {node.need_to_upgrade === null || node.need_to_upgrade === undefined
-                    ? "不明"
-                    : node.need_to_upgrade
-                      ? "あり"
-                      : "なし"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      ) : null}
+      {check.status === "error" ? (
+        <div className="text-red-800 dark:text-red-200" role="alert">
+          <ProblemText problem={check.problem} />
+        </div>
+      ) : null}
+      {check.status === "ok" ? (
+        <DataList
+          badge={FIRMWARE_BADGE}
+          columns={FIRMWARE_COLUMNS}
+          empty="ルーターが Deco の情報を返しませんでした。"
+          getKey={(node) => node.mac ?? node.software_ver ?? ""}
+          items={check.data}
+          title={FIRMWARE_TITLE}
+        />
+      ) : null}
     </section>
   );
 }
@@ -176,50 +204,54 @@ function SystemLog() {
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">システムログ</h2>
-        <div className="flex items-center gap-2">
-          <span className="text-slate-500 text-sm">
-            {pageCount === 0 ? "ログなし" : `${index + 1} / ${pageCount ?? "?"} ページ`}
-          </span>
-          <button
-            className="button"
-            disabled={index === 0}
-            onClick={() => setIndex(index - 1)}
-            type="button"
-          >
-            前へ
-          </button>
-          <button
-            className="button"
-            disabled={!hasNext}
-            onClick={() => setIndex(index + 1)}
-            type="button"
-          >
-            次へ
-          </button>
-          <button className="button" onClick={reload} type="button">
-            更新
-          </button>
+        <div>
+          <h2 className="card-title">動作の記録 (ログ)</h2>
+          <p className="muted text-sm">
+            Deco が自動で残した記録です
+            (英語)。調子が悪いときに、サポートへの問い合わせなどで役立ちます。
+          </p>
         </div>
+        <RefreshStatus autoRefresh={false} onRefresh={reload} states={[state]} />
       </div>
       <LoadView onRetry={reload} state={state}>
         {({ lines }) =>
           lines.length === 0 ? (
-            <p className="text-slate-500 text-sm">このページにログはありません。</p>
+            <p className="muted text-sm">このページにログはありません。</p>
           ) : (
-            <pre className="max-h-[32rem] overflow-auto rounded bg-slate-900 p-3 text-slate-100 text-xs">
+            <pre className="max-h-[60dvh] overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-slate-100 text-sm leading-relaxed">
               {lines.join("\n")}
             </pre>
           )
         }
       </LoadView>
+      <nav aria-label="ログのページ" className="flex items-center justify-between gap-2">
+        <button
+          className="button"
+          disabled={index === 0}
+          onClick={() => setIndex(index - 1)}
+          type="button"
+        >
+          ← 前へ
+        </button>
+        <span className="muted text-sm tabular-nums">
+          {pageCount === 0 ? "ログなし" : `${index + 1} / ${pageCount ?? "?"} ページ`}
+        </span>
+        <button
+          className="button"
+          disabled={!hasNext}
+          onClick={() => setIndex(index + 1)}
+          type="button"
+        >
+          次へ →
+        </button>
+      </nav>
     </section>
   );
 }
 
 export function System() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Reboot />
       <Firmware />
       <SystemLog />

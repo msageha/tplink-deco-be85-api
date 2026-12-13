@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { ProblemText } from "@/components/ProblemText";
 import type { LoadState } from "@/lib/useLoad";
 
 interface LoadViewProps<T> {
@@ -8,21 +9,29 @@ interface LoadViewProps<T> {
   children: (data: T) => ReactNode;
 }
 
-/** 読み込み中・失敗 (再試行のボタン付き)・成功の表示を切り替える */
+/** 読み込み中 (表示の場所を取っておくスケルトン)・失敗 (再試行のボタン付き)・成功の表示を切り替える */
 export function LoadView<T>({ state, onRetry, children }: LoadViewProps<T>) {
   switch (state.status) {
     case "loading":
       return (
-        <p aria-live="polite" className="text-slate-500 text-sm">
-          読み込み中…
-        </p>
+        <div aria-busy="true" aria-live="polite" className="space-y-3">
+          <span className="sr-only">読み込み中</span>
+          <div className="skeleton h-24" />
+          <div className="skeleton h-40" />
+        </div>
       );
     case "error":
       return (
-        <div className="flex items-center gap-3" role="alert">
-          <p className="text-red-700 text-sm">{state.message}</p>
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950"
+          role="alert"
+        >
+          <div className="text-red-900 dark:text-red-100">
+            <p className="font-semibold">読み込めませんでした</p>
+            <ProblemText problem={state.problem} />
+          </div>
           <button className="button" onClick={onRetry} type="button">
-            再試行
+            もう一度読み込む
           </button>
         </div>
       );
