@@ -1,9 +1,9 @@
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
+import { callApi } from "@/api/client";
 import { JsonView } from "@/components/JsonView";
 import { LoadView } from "@/components/LoadView";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
-import { callApi } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { type ApiOperation, parseOperations } from "@/lib/operations";
 import { isRecord } from "@/lib/record";

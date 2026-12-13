@@ -110,13 +110,16 @@ ignore = [
   # 折り返せない日本語の説明文があるので、行長は formatter の整形だけに任せる。
   "E501",
   "TRY003",
-  # ルーターが返す JSON は形がファームウェアで変わるので、検証せずに Any で受け渡す。
-  "ANN401",
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# ルーターが返す JSON は形がファームウェアで変わるので、それを受け渡すモジュールとテストは検証せずに Any で扱う。
+"src/api/models.py" = ["ANN401"]
+"src/api/routes.py" = ["ANN401"]
+"src/deco/client.py" = ["ANN401"]
+"src/deco/tmp.py" = ["ANN401"]
 # テストの認証情報は実機に届かないダミーなので、S105 / S106 は採らない。
-"tests/**" = ["S101", "S105", "S106", "PLR2004"]
+"tests/**" = ["S101", "S105", "S106", "PLR2004", "ANN401"]
 
 [tool.ruff.lint.pylint]
 # 2 引数以上の関数を keyword-only で書かせる。

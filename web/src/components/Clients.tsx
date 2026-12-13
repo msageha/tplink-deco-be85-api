@@ -1,11 +1,11 @@
 import { useState } from "react";
 
+import { api, unwrap } from "@/api/client";
+import type { components } from "@/api/schema";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
 import { RefreshStatus } from "@/components/RefreshStatus";
-import { api, unwrap } from "@/lib/api";
-import type { components } from "@/lib/schema";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
 type ClientDevice = components["schemas"]["ClientDevice"];

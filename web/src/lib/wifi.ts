@@ -1,4 +1,4 @@
-import type { components } from "@/lib/schema";
+import type { components } from "@/api/schema";
 
 type WifiNetworkConfig = components["schemas"]["WifiNetworkConfig"];
 type WirelessSettings = components["schemas"]["WirelessSettings"];

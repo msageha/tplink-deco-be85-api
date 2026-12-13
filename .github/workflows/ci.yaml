@@ -1,7 +1,7 @@
 name: CI
 
 on:
-  # push トリガーは置かない: main は PR 必須 (branch protection。README「GitHub リポジトリ設定」参照) なので
+  # push トリガーは置かない: main は PR 必須 (docs/development.md「GitHub リポジトリ設定」参照) なので
   # PR で検証済みの内容しか入らない。
   # デフォルト types の明示: closed 等 CI が不要な PR イベントでは走らせない
   pull_request:
@@ -18,8 +18,16 @@ defaults:
   run:
     shell: bash
 
-# job の name がそのまま required status check の名前になる (README「GitHub リポジトリ設定」参照)。
+# mise がツールを入れるとき (mise-action の導入と、mise run・mise exec の自動導入) に、mise.lock に記録した URL と checksum を
+# 必須にする。mise-action は mise.lock があるときだけ --locked を付けるので、これが無いと、mise.lock を消した PR では
+# mise が lockfile を作り直し、記録した checksum と照合していないツールで検査が通る。
+env:
+  MISE_LOCKED: "1"
+
+# job の name がそのまま required status check の名前になる (docs/development.md「GitHub リポジトリ設定」参照)。
 # runner は ubuntu-latest のような alias にしない。GitHub が alias の指す image を移すと、このリポジトリの変更なしに壊れうる。
+# 同じ理由で、mise-action が入れる mise の版も version で固定する (Renovate が更新する)。sha256 は指定しない。指定すると action が
+# 署名付きの checksum による検証を省き、arch ごとに違う値を image job の matrix で持ち分ける必要も出る。
 jobs:
   prek:
     name: prek
@@ -31,9 +39,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # mise.lock があるため `mise install --locked` になり、mise.toml との不整合はここで失敗する。
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.12.6
 
       # prek の zizmor hook は token が無く offline audit だけになるので、online audit
       # (impostor-commit・known-vulnerable-actions 等) を含めてここで実行する。
@@ -47,6 +56,10 @@ jobs:
       # lint hook (mise run lint) は uv run --locked で動くため、api/uv.lock と api/pyproject.toml の不整合もここで失敗する
       - name: Run prek
         run: mise run pre-commit
+
+      # commit-msg の hook は CI では走らないので、tools/commitlint の依存が lockfile どおりに入り、設定を解決できるかをここで確かめる
+      - name: Check commitlint dependencies and config
+        run: mise run commitlint --print-config
 
   gitleaks:
     name: gitleaks
@@ -65,6 +78,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: 2026.12.6
           install_args: gitleaks
         env:
           MISE_NO_HOOKS: "1"
@@ -87,6 +101,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: 2026.12.6
           install_args: uv
         env:
           MISE_NO_HOOKS: "1"
@@ -119,6 +134,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
+          version: 2026.12.6
           install: false
           cache: false
 

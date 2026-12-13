@@ -27,7 +27,7 @@ mise install  # ツールをインストールし、uv sync・pnpm install と g
 Deco の管理パスワード (TP-Link ID のパスワード) と、Deco のオーナーの TP-Link ID の email は
 [fnox](https://fnox.jdx.dev/) で age 暗号化し、`fnox.toml` の `PASSWORD` と `TPLINK_EMAIL` に保存しています。
 `mise run dev` / `mise run run-image` は `fnox exec` で復号した値を同名の環境変数としてアプリに渡し、
-復号できなければ起動しません。email は Deco アプリと同じ経路 (TMP、後述) の SPAKE2+ 認証に使います。
+復号できなければ起動しません。email は Deco アプリと同じ経路 (TMP。[docs/protocol.md](docs/protocol.md)) の SPAKE2+ 認証に使います。
 `fnox.toml` に `TPLINK_EMAIL` が無い checkout では、次の手順で登録するまで `mise run dev` / `mise run run-image` は
 起動しません。
 
@@ -127,8 +127,9 @@ mise run run-image     # build し、PASSWORD と TPLINK_EMAIL を fnox で復�
 
 ランナーは shell やパッケージマネージャを持たない distroless (`gcr.io/distroless/cc-debian13:nonroot`) です。
 distroless には Python 3.14 のイメージが無いので、ビルダで uv が配布する Python を入れ、実行時に使わないファイル
-(tcl/tk・pip・ヘッダ等) を除いてからランナーへ写します。web UI は node の stage でビルドし、ランナーの
+(tcl/tk・pip・ヘッダ等) を除いてからランナーへ写します。web UI は `mise.lock` の node・pnpm を mise で入れた stage でビルドし、ランナーの
 `/app/src/api/static/` へ写します。
+ルーターとのセッションを使う呼び出しの直列化はプロセスの中でしか効かないので、uvicorn は worker 1 つで起動します (`WEB_CONCURRENCY` で増やせません)。
 
 - UID 65532 の非 root で動きます。root filesystem を read-only にし、capability をすべて外しても動くので、
   `mise run run-image` はその設定 (`--read-only --cap-drop ALL --security-opt no-new-privileges`) で起動します。
@@ -180,7 +181,7 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
 | GET    | `/api/system/component-info`               | ERP / 省電力等のコンポーネント情報              |
 | GET    | `/api/system/switch-list`                  | UI 機能スイッチ                                 |
 | GET    | `/api/system/log-types`                    | ログ種別 (`/api/system/log` の `level`)         |
-| GET    | `/api/system/log`                          | システムログ (`?level=&index=&limit=`)          |
+| POST   | `/api/system/log`                          | システムログ (`{"level", "index", "limit"}`)    |
 | GET    | `/api/system/firmware`                     | ファームウェア更新の有無 (cloud に問い合わせ)   |
 | POST   | `/api/reboot`                              | Deco の再起動 (`confirm=true` 必須)             |
 | POST   | `/api/raw`                                 | 任意エンドポイントへの汎用パススルー            |
@@ -193,13 +194,14 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
 
 ### エラー
 
-| Status    | 意味                                                                                 |
-| --------- | ------------------------------------------------------------------------------------ |
-| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)                |
-| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)        |
-| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない |
-| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                      |
-| 504       | ルーターに到達できない (`DecoConnectionError`)                                       |
+| Status    | 意味                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)                                        |
+| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)                                |
+| 403       | ブラウザが別の origin のページから送った、状態を変えるリクエスト (`Origin` のホストとポートが `Host` と違う) |
+| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない                         |
+| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                                              |
+| 504       | ルーターに到達できない (`DecoConnectionError`)                                                               |
 
 422 の `detail` はどの項目がなぜ不正かを返し、送った値 (パスワード等) は含めません。
 
@@ -269,10 +271,14 @@ curl -X POST http://127.0.0.1:8000/api/wireless/config \
 
 `admin/log_export?form=feedback_log` を `operation:build` → `operation:read` の順に呼びます
 (Web UI と同じ手順。build でルーター側に level で絞ったスナップショットを作らせる)。
+ルーターの状態を変えるので、GET ではなく POST で受けます。
 
 ```bash
-curl 'http://127.0.0.1:8000/api/system/log?level=3&index=0&limit=100'
+curl -X POST http://127.0.0.1:8000/api/system/log \
+  -H 'Content-Type: application/json' -d '{"level":3,"index":0,"limit":100}'
 ```
+
+JSON の本文は必須で (無いと 422)、項目はすべて省略でき、省略した項目は既定値になります (`{}` で全レベルの先頭ページ)。
 
 - `level`: `/api/system/log-types` の `value` (1 ALERT 〜 7 DEBUG、8 ALL。既定 8)。その重要度までを含む
 - `index`: 0 始まりのページ番号 (既定 0)
@@ -307,7 +313,7 @@ curl -X POST http://127.0.0.1:8000/api/raw \
 ### luci・Deco アプリの操作 `/api/luci/...`・`/api/app/...`
 
 ルーターが受け付ける操作を、1 操作 1 endpoint で呼べます。一覧は FW 1.3.0 のイメージから復元したもので
-(後述)、`/docs` に module・controller ごとの tag で並びます。
+([docs/protocol.md](docs/protocol.md)「ファームウェアから復元した操作の一覧」)、`/docs` に module・controller ごとの tag で並びます。
 
 - `POST /api/luci/<module>/<form>/<operation>`: luci の Web API (`admin/<module>?form=<form>`。`locale` だけは
   `admin/` が付かない) を、その operation で呼びます。
@@ -363,396 +369,14 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 
 ## 開発
 
-Python は 3.14 以上で、使う minor version は `api/.python-version` で固定しています。uv は手元・CI・Docker イメージの build の
-どれでもこのファイルから Python を選びます。Python のツールチェーンは uv (依存関係と Python 本体)、ruff (lint + formatter)、
-ty (型チェック)、import-linter (層の依存の検査)、pytest で、ruff・ty は strict に設定しています (ty は全規則を error)。
-Python の依存は、`api/pyproject.toml` の `[[tool.uv.index]]` で宣言した `https://pypi.flatt.tech/simple/` から取得します。
-この宣言は `UV_INDEX_URL` やユーザー設定の index より優先されるので、`uv.lock` の取得元は環境によらず同じになります。
-ただし `UV_DEFAULT_INDEX` はこの宣言より優先されるので、設定すると `uv.lock` と食い違います。
-それ以外のツールは `mise.toml` の `[tools]` で exact version に pin し、`mise.lock` でプラットフォームごとの
-URL / checksum を固定しています。CI (`ci.yaml`) もローカルも同じ `mise.lock` からツールを解決するため、
-同じ検証をローカルで再現できます。タスクの一覧は末尾の「[タスク](#タスク)」を参照してください。
+作業は main から切ったブランチで行い、PR で merge します。commit message は [Conventional Commits](https://www.conventionalcommits.org/) で書きます。コードの構成・ツール構成・CI・依存の更新・GitHub の設定は [docs/development.md](docs/development.md) に、ルーターとの通信の仕組みは [docs/protocol.md](docs/protocol.md) にあります。
 
-web UI (`web/`) は Astro・React・Tailwind CSS で書き、依存は pnpm (`web/pnpm-lock.yaml`) で入れます。lint と整形は biome、
-型検査は `astro check` です。API の TypeScript の型 (`web/src/lib/schema.d.ts`) は、API の OpenAPI から
-`mise run openapi-types` が生成します (追跡しない。`lint-web`・`dev-web` が先に実行する)。
-`web/pnpm-workspace.yaml` で、公開から 7 日未満の版を入れず (`minimumReleaseAge`)、公開元の証明が前の版より弱い版も入れません。
-
-```bash
-mise run format                          # import の並べ替え + ruff format
-mise run lint                            # ruff check + ruff format --check + lint-imports + ty check
-mise run format-web                      # web/ の biome による整形
-mise run lint-web                        # web/ の astro check + biome check
-mise run test                            # coverage run -m pytest (並列) + report (オフライン。実機には触れません)
-mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の Run prek step と同じ)
-mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシークレットスキャン (CI の gitleaks job と同じ)
-```
-
-- [prek](https://github.com/j178/prek): pre-commit hook の実行基盤。hooks は `.pre-commit-config.yaml` で定義します。
-  Python のファイルや設定が変わったとき、commit 時に `ruff-isort` / `ruff-format` hook が commit するファイルの
-  import を並べ替えて整形し (未追跡のファイルは書き換えません)、`lint` hook が `mise run lint` を、push 時に `lint` hook と
-  `test` hook が `mise run lint` / `mise run test` を実行するので、手元の `mise run` と同じ検査になります。hook は push する commit ではなく作業ツリーを検査する手元の事前検査で、push した変更の
-  最終的な判定は PR の CI が行います。ファイルを書き換える hook (整形・README のタスク一覧の同期等) は commit 時だけに
-  実行し、push 時は検査だけを行います (作業ツリーの次の作業のファイルを書き換えないため)。
-  `web/` の変更では、commit 時に `format-web` hook が commit するファイルを biome で整形し、`lint-web` hook が `mise run lint-web` を実行します
-  (web の型は API の OpenAPI から作るので、`api/src/` の変更でも `lint-web` を実行します)。
-  ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `api/uv.lock` に一元化しています。
-  main への commit と、競合の無い merge commit (pre-merge-commit) は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
-  検証用の `mise run pre-commit` では実行しません (main を checkout したままでも検証できるようにするため)。
-- [import-linter](https://import-linter.readthedocs.io/): `api/pyproject.toml` の `[tool.importlinter]` の契約で、
-  `deco` が `api`・`main`・`settings` に、`api` が `main` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
-  (fastapi・Crypto・requests) を直接 import できるモジュールと、`api`・`deco` が pydantic_settings を import しないことを検査します (`mise run lint` の中で実行)。
-  `api/src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
-- [dprint](https://dprint.dev/): json / markdown / toml / yaml / Dockerfile のフォーマッタ (`dprint-fmt` hook)。
-  plugin の WASM URL は `dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `pnpm-lock.yaml` は対象外。
-- [jactionlint](https://github.com/jdx/jactionlint): workflow の静的検査 (`jactionlint` hook)。全規則を有効にする
-  `pedantic` profile で、warn・info の所見も失敗にし、ignore コメントと設定ファイルによる除外を効かせません。
-  `run:` スクリプトの検査に [shellcheck](https://github.com/koalaman/shellcheck) を使い、ローカルと CI で結果が変わらないように mise で pin しています。
-- [hadolint](https://github.com/hadolint/hadolint): `Dockerfile` の静的検査 (`hadolint` hook)。`.hadolint.yaml` で
-  style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / ghcr.io / gcr.io に限り、
-  OCI label (`org.opencontainers.image.source` / `licenses`) を必須にしています。Dockerfile 内の
-  `# hadolint ignore=` は無効にしているので、除外が要るときは `.hadolint.yaml` の `ignored` に書きます。
-- docker-pins hook: `Dockerfile` の node のイメージと pnpm の配布物が `mise.lock` の node・pnpm と同じ版かを `mise run check-docker-pins` で検査します。
-- [typos](https://github.com/crate-ci/typos): 英単語の typo 検査 (`typos` hook)。`typos.toml` で綴りを米国英語に
-  統一し、生成物の `uv.lock` / `mise.lock` / `pnpm-lock.yaml` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
-  で単語ごとに、外部ツールの option 名のように綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごとに除外します。`[files] extend-exclude` でファイルごと外すのは、生成物のように中身を直せないファイルだけです。
-- [zizmor](https://docs.zizmor.sh/): workflow と `.pre-commit-config.yaml` のセキュリティ監査。`zizmor` hook と
-  `mise run zizmor` が同じ設定で実行し、false positive になりうるものを含む全 finding と、解析できない入力を
-  失敗にします。GitHub API を使う online audit (impostor-commit 等) は、環境変数 `ZIZMOR_GITHUB_TOKEN` /
-  `GH_TOKEN` / `GITHUB_TOKEN` のどれかに token があるときだけ走ります。token が無いと offline の audit だけで
-  成功するため、CI の `prek` job は prek の前に token を渡した専用 step で実行します。ローカルで CI と同じ範囲を
-  監査するには、`gh` にログインした状態で `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise run zizmor` を実行します。
-  出力に `running in offline mode` の warning が出たら token が渡っておらず、online audit は走っていません。
-  ignore コメントと設定ファイルによる除外を効かせないので (`--no-ignores --no-config`)、指摘は workflow を直して解消します。
-- [gitleaks](https://github.com/gitleaks/gitleaks): シークレットスキャン。pre-commit hook (`gitleaks` hook) が
-  staged 差分を、CI の `gitleaks` job がコミット履歴全体を対象にします。
-- [commitlint](https://commitlint.js.org/): commit message を
-  [Conventional Commits](https://www.conventionalcommits.org/) で検査する commit-msg hook (`commitlint` hook)。
-  ルールは `commitlint.config.mjs`。prek が node と依存を隔離環境へ自前で用意します。
-- [fnox](https://fnox.jdx.dev/): secret manager。`PASSWORD` を age で暗号化して `fnox.toml` に持ちます。`[daemon]` は解決済みの secret をメモリに
-  キャッシュする daemon を有効化し、`idle_timeout` (12h) 無操作で終了させる設定です。
-
-`.gitignore` はホワイトリスト方式 (`*` で全て無視し、`!` で許可したものだけを追跡する) です。
-新しく追跡したいファイルを追加する場合は、対応する `!` の行を追記してください。
-
-### mise.toml / mise.lock を手で変更するとき
-
-`mise.toml` の `[tools]` を手で変更したら `mise lock` を実行して `mise.lock` を追従させ、両方を同じ commit に
-含めます。CI の mise-action は `mise.lock` があると `mise install --locked` でインストールするため、`mise.lock` が
-古いままだと、全ツールを入れる CI の `prek` job で失敗します (`verify`・`gitleaks` job は自分が使うツールだけを入れます)。
-
-### 依存関係の更新 (Renovate)
-
-`renovate.json` で以下を Renovate に任せています。
-
-- `api/pyproject.toml` の依存バージョンと `api/uv.lock` の更新、`api/uv.lock` の週次再解決 (`lockFileMaintenance`)。
-- `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
-  なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
-- `web/package.json` の依存と `web/pnpm-lock.yaml` の更新。
-- `.pre-commit-config.yaml` の hook `rev` と、`language: node` の hook の `additional_dependencies`。
-- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
-- `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
-  `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージと pnpm は Dockerfile manager と
-  `customManagers` が更新します。同じ回に候補になった版の更新を、minor・patch と major に分けて node・pnpm だけの PR にまとめます。公開日時は別々に判定されるので片方だけが先に上がることがありますが、その PR は `docker-pins` hook (`mise run check-docker-pins`) の検査で CI が失敗して自動ではマージされず、両方が同じ版に揃った更新で通ります (他の依存の PR は止めません)。
-- `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
-  - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
-    上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
-  - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GHCR・GCR のこの 2 つは `minimumReleaseAge` を
-    判定できません。この 2 つは、公開日時が無くても 7 日の猶予期間を置かずに更新を出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
-  - この 2 つは、版の更新も人手でレビューする PR に入れ、自動マージしません。
-
-次は Renovate の対象外で、手で書き換えます。
-
-- Python の minor version (`api/.python-version`)。依存とツールが新しい minor に対応したのを確かめてから上げます
-  (`renovate.json` で pyenv manager を無効にしています)。
-- distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
-
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GHCR・GCR のベースイメージ) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (Docker Hub のイメージを含み、node・pnpm を除く) は 1 つの PR に
-集約し、`minimumReleaseAge` (7 日) 経過後、Renovate が全 status check の成功を確かめて自動マージします
-(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
-この時間帯の外でも更新・merge します (node・pnpm の major 以外の PR も同じです)。版の変わらない digest の更新は、tag を別の commit や image に
-付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるので、参照を新しく固定する pin と、GHCR・GCR のベースイメージの版の更新とともに
-別の 1 つの PR にまとめ、人手でレビューします。
-node・pnpm 以外の major は個別 PR で人手レビューします。lock file maintenance の PR も CI が通れば自動マージします。7 日の猶予は
-`api/pyproject.toml` の `exclude-newer` と `web/pnpm-workspace.yaml` の `minimumReleaseAge` が守ります。
-
-### CI
-
-`.github/workflows/ci.yaml` は pull request 時に以下の job を並列実行します。job 名がそのまま
-required status check の名前になります。
-
-- `prek`: `mise.lock` 通りのツールで、まず online audit を含めた zizmor を token 付きで実行し、次に
-  `.pre-commit-config.yaml` の pre-commit stage の hook を `mise run pre-commit` で全追跡ファイルに対して実行します。
-  `lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
-- `gitleaks`: コミット履歴全体を対象にシークレットスキャンを行います。
-- `verify`: `mise run test` でテストを実行します。
-- `image (amd64)` / `image (arm64)`: 各 arch の runner で `mise run check-image` を実行し、Docker イメージを build して
-  read-only・capability なしで起動し、`/api/health` と web UI (`/static/`) が応答することを確かめます。
-
-main への push では実行しません (main は PR 必須で、変更は PR の CI で検証してから merge されます)。
-workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョンをコメントで併記します。
-
-### GitHub リポジトリ設定
-
-ファイルとして管理できないリポジトリ設定です。public リポジトリなので ruleset と secret scanning が使えます。
-main には現在 classic branch protection (PR 必須・required checks・linear history・conversation resolution) が
-設定されています。CI の job を足したり名前を変えたりしたら、required checks を `ci.yaml` の job 名 (`prek` / `gitleaks` / `verify` /
-`image (amd64)` / `image (arm64)`) に追従させます。足した job は登録するまで必須になりません (Renovate の自動マージは、登録の有無によらず全 status check の成功を確かめます)。
-登録は、その job を足した PR で check が成功したのを見てから、その PR を merge する前に行います (GitHub は、直近 7 日にリポジトリで成功した check を
-required checks の条件にする)。名前を変えたときは旧名の check が報告されなくなり、merge が BLOCKED のままになります。
-ruleset へ移行する場合は、二重に評価されないよう先に classic branch protection を外します。
-
-```bash
-REPO=msageha/tplink-deco-be85-api
-
-# classic branch protection の required checks を ci.yaml の job 名に合わせる
-gh api -X PATCH "repos/$REPO/branches/main/protection/required_status_checks" --input - <<'JSON'
-{
-  "strict": true,
-  "checks": [
-    {"context": "prek", "app_id": 15368},
-    {"context": "gitleaks", "app_id": 15368},
-    {"context": "verify", "app_id": 15368},
-    {"context": "image (amd64)", "app_id": 15368},
-    {"context": "image (arm64)", "app_id": 15368}
-  ]
-}
-JSON
-
-# merge 方式: squash のみ / squash タイトルは COMMIT_OR_PR_TITLE /
-# merge 後にブランチ自動削除 / GitHub の auto-merge は使わない (Renovate が自分で merge する) / wiki off
-gh api -X PATCH "repos/$REPO" --input - <<'JSON'
-{
-  "allow_merge_commit": false,
-  "allow_rebase_merge": false,
-  "allow_squash_merge": true,
-  "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
-  "squash_merge_commit_message": "COMMIT_MESSAGES",
-  "delete_branch_on_merge": true,
-  "allow_auto_merge": false,
-  "has_wiki": false
-}
-JSON
-
-# ruleset へ移行する場合 (classic branch protection を外したあと):
-# main を PR 必須・CI green 必須・squash merge 限定・force push / 削除禁止・linear history にする
-gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
-{
-  "name": "Protect main",
-  "target": "branch",
-  "enforcement": "active",
-  "bypass_actors": [],
-  "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
-  "rules": [
-    {"type": "deletion"},
-    {"type": "non_fast_forward"},
-    {"type": "required_linear_history"},
-    {"type": "pull_request", "parameters": {
-      "required_approving_review_count": 0,
-      "dismiss_stale_reviews_on_push": false,
-      "require_code_owner_review": false,
-      "require_last_push_approval": false,
-      "required_review_thread_resolution": false,
-      "allowed_merge_methods": ["squash"]
-    }},
-    {"type": "required_status_checks", "parameters": {
-      "do_not_enforce_on_create": false,
-      "strict_required_status_checks_policy": false,
-      "required_status_checks": [
-        {"context": "prek", "integration_id": 15368},
-        {"context": "gitleaks", "integration_id": 15368},
-        {"context": "verify", "integration_id": 15368},
-        {"context": "image (amd64)", "integration_id": 15368},
-        {"context": "image (arm64)", "integration_id": 15368}
-      ]
-    }}
-  ]
-}
-JSON
-
-# secret scanning: push protection に加え、non-provider patterns も有効化する
-gh api -X PATCH "repos/$REPO" --input - <<'JSON'
-{
-  "security_and_analysis": {
-    "secret_scanning": {"status": "enabled"},
-    "secret_scanning_push_protection": {"status": "enabled"},
-    "secret_scanning_non_provider_patterns": {"status": "enabled"}
-  }
-}
-JSON
-```
-
-## 仕組み
-
-Deco の管理画面と同じログインフローを再現しています。
-
-1. `POST /cgi-bin/luci/;stok=/login?form=keys` … パスワード暗号化用 RSA 公開鍵を取得
-2. `POST /cgi-bin/luci/;stok=/login?form=auth` … 署名用 RSA 公開鍵 (512 bit) + `seq` を取得
-3. セッションごとにランダムな AES-128-CBC 鍵 / IV を生成
-4. リクエスト本文を AES 暗号化し、署名を RSA 暗号化 (53 byte チャンク)
-   - ログイン時の署名: `k=<key>&i=<iv>&h=<hash>&s=<seq+len>` (AES 鍵 / IV を同梱)
-   - ログイン後の署名: `h=<hash>&s=<seq+len>`
-   - `hash = md5("admin" + password)` … 認証後エンドポイントはこの hash を検証する
-5. `form=login` で `stok` と `sysauth` Cookie を取得し、以降のリクエストで利用
-
-> 実機 (BE85 / FW 1.2.2) の Web UI を解析して確認した挙動です。署名 hash には
-> ローカル管理アカウント名 `admin` を使い、TP-Link ID (メール) は luci の Web API では使いません (TMP では使います)。
-
-```mermaid
-sequenceDiagram
-    participant C as DecoClient
-    participant R as Deco (luci)
-    C->>R: POST login?form=keys
-    R-->>C: パスワード暗号化用 RSA 公開鍵
-    C->>R: POST login?form=auth
-    R-->>C: 署名用 RSA 公開鍵 + seq
-    Note over C: AES 鍵 / IV を生成 (SessionCipher)
-    C->>R: POST login?form=login<br/>data = AES(RSA(password)), sign = RSA(k, i, h, s)
-    R-->>C: AES(stok) + Set-Cookie: sysauth
-    C->>R: POST ;stok=…/admin/…?form=… (Cookie: sysauth)<br/>data = AES(body), sign = RSA(h, s)
-    R-->>C: {"data": AES(envelope)}
-```
-
-暗号化は `api/src/deco/crypto.py` (`SessionCipher`)、ログイン / 通信は
-`api/src/deco/client.py` (`DecoClient`) にあります。
-
-### Deco アプリの経路 (TMP)
-
-Deco アプリは luci の Web API ではなく、TMP (Tether Management Protocol) でルーターを操作します。FW 1.3.0 で
-SSH (dropbear, port 20001) は閉じ、Deco アプリは TPAP (tpapsvr, port 30001) の TLS で認証するようになりました。
-この API もその経路を使います。3 つの層からなります。
-
-1. **TLS + SPAKE2+ (TPAP)**: Deco の 30001 に TLS で接続し、SPAKE2+ (P-256, RFC 9383) で認証する。pake_register の
-   username は TP-Link ID の email の SHA-256 (hex) で、ルーターはこれでオーナーのアカウントを引く。SPAKE2+ の
-   credential は `<email>/<password>` の文字列で、ルーターは登録時にこの文字列から verifier を作って保存する
-   (BE85 FW 1.3.0 の `accountmgnt.lua` を復元して確認)。PAKE なので、正しい credential の verifier を持たない接続先は
-   応答の `dev_confirm` を作れず、credential は渡らない。認証後、同じ TLS 接続上の "TMP" チャネルにセッション鍵
-   (AES-128-CCM) で暗号化した packet を載せる。tpapsvr がそれを復号してルーター内の TMP のデーモン
-   (`127.0.0.1:20002`) へ中継する。
-2. **TMP packet**: 16 byte の header (CRC32)。暗号化した本文の中身がこの packet で、最初に opcode `0x0001` で
-   セッションを割り当てる。途中に届く keep-alive には応答する。
-3. **business packet**: TMP packet の payload。20 byte の header (opcode・txid・本文全体の CRC32・全体長・offset) と
-   JSON の本文 (`{"config_version": <ミリ秒>, "params": {...}}`)。応答は要求と同じ opcode・txid で返り、長い応答は
-   分割され (実機では 8 KiB 程度ずつ)、offset を付けた PULL で続きを取る。分割された断片も、business の CRC32 には
-   本文全体のものが入る。opcode か txid が違う packet (クライアントの接続イベントの通知等。通知の txid はルーター側の
-   番号で、要求と重なりうる) は読み捨てる。ルーター側では `tmpsvr` が opcode を
-   `luci.controller.admin.mobile_app.<controller>` の form・operation に変換して呼び、応答は luci と同じ
-   `{"error_code": 0, "result": ...}`。
-
-```mermaid
-sequenceDiagram
-    participant C as TmpClient
-    participant P as Deco (tpapsvr :30001, TLS)
-    participant T as tmpsvr (127.0.0.1:20002)
-    C->>P: TLS handshake
-    C->>P: pake_register (user = SHA-256(email))
-    P-->>C: dev_salt・dev_random・dev_share
-    C->>P: pake_share (user_share・user_confirm)
-    P-->>C: dev_confirm・stok (セッション鍵を確立)
-    C->>P: opcode 0x0001 (AES-128-CCM で暗号化)
-    P->>T: 復号して中継
-    T-->>C: token
-    C->>P: opcode + JSON (txid n)
-    P-->>C: keep-alive・通知 (opcode か txid が違う)
-    P-->>C: 応答の先頭 (txid n, total, offset 0)
-    C->>P: PULL (txid n, offset)
-    P-->>C: 応答の続き
-```
-
-TMP の通信は `api/src/deco/tmp.py` (`TmpClient`)、SPAKE2+ は `api/src/deco/spake2p.py`、セッションの AES-128-CCM は
-`api/src/deco/crypto.py` (`TmpSessionCipher`) にあります。
-
-### ファームウェアから復元した操作の一覧 (BE85 V2 / FW 1.3.0)
-
-`api/src/deco/catalog.py` の一覧は、TP-Link 配布の FW 1.3.0 のイメージ (UBI の中の squashfs) を展開して
-作りました。
-
-- **luci**: `/usr/lib/lua/luci/controller/` の controller (Lua 5.1 bytecode。整数定数に型 9 を使う LNUM の
-  拡張つき) から、`form → operation → cb` の dispatch table を復元した。HTTP の dispatcher は controller を
-  深さ 2 (`*.lua` と `admin/*.lua`) までしか登録しないので、`admin/mobile_app/*.lua` は HTTP からは 404 になる。
-  存在しない form・operation は HTTP 200 の `{"error_code": 1, "msg": "no such callback"}` を返す。
-- **TMP**: `/usr/bin/tmpsvr` の opcode の表 (opcode と URI・form・operation の構造体の配列。文字列は
-  `R_AARCH64_RELATIVE` の relocation から解決する) を復元した。`0x4000-` がアプリ向け、`0x8000-` が
-  初期設定と工場試験、`0xC000-` が mesh のノード間の同期で、一覧には `0x4000-0x7FFF` のうち controller の
-  dispatch table に実在する操作だけを入れた。同じ組に複数の opcode があるときは最小の番号を使う。
-- FW 1.2.4 との差: luci には `admin/firmware` (設定のバックアップ・復元)・`admin/wifidog` (ゲストの
-  キャプティブポータル)・`network?form=flow_control` などが増え、`cloud_account?form=tmp_cmd` などが消えた。
-  TMP には Wi-Fi のスケジュール・OFDMA・DoH / DoT・internet backup・アクセス制御などの opcode が増えた。
-  1.2.4 の実機では、1.3.0 で増えた操作は 404 か `no such callback` になる。
-
-FW 1.2.4 の実機で、luci の read (`client?form=traffic_stat`・`addr_reservation` の `getlist`・
-`administration?form=mode` など) と、TMP の read (クライアントの一覧・ポートフォワード・DHCP の予約と lease・
-LED・`upnp`・QoS・HomeShield・Wi-Fi など。分割された応答を含む) が値を返すことを確かめています。
-実機の write では、次を確かめています。
-
-- TMP の `wireless/wlan/write` で guest の `enable` を切り替えると反映される (band ごと・複数 band の同時)。
-- 同じ opcode で次の項目を今の値のまま書くと、受け付けられて値が保たれる: host の `enable`・`enable_hide_ssid`、
-  guest の `ssid`・`encryption_mode`・`enable_wpa3`・`host_isolation`・`access_duration`・`bandwidth_limit`
-  (`enable` と上限)、radio の `channel`・`htmode`・`hwmode`。値を変えたときの反映は確かめていない。
-- luci の `wireless?form=beamforming`・`ieee80211r` の write は、今の値のまま書くと受け付けられる。
-- luci の `wireless?form=wlan` の write は、guest の書き込みを HTTP 500 で落とす。
-
-ほかの write は実機で確かめていません。
-
-## 構成
-
-Python のプロジェクトは `api/` の下に、web UI は `web/` の下にあります。`api/src/` 直下をトップレベルパッケージとして解決する
-virtual プロジェクト (ビルドなし) で、Python の mise task は `api/` で実行し、`--app-dir src` / `pythonpath = ["src"]` /
-`PYTHONPATH=src` で解決します。
-
-```
-api/
-  pyproject.toml     依存とツール (ruff・ty・import-linter・pytest・coverage) の設定
-  uv.lock
-  src/
-    deco/            Deco ローカル API クライアント (FastAPI 非依存・単体利用可)
-      crypto.py        luci の AES / RSA 暗号化と署名 (SessionCipher)、TMP の AES-128-CCM (TmpSessionCipher)
-      spake2p.py       TMP (TPAP) の SPAKE2+ 認証 (Spake2pProver)
-      client.py        ログイン・再ログイン・エンドポイント呼び出し (DecoClient)
-      tmp.py           Deco アプリの経路 (TLS + TPAP + TMP) の接続と opcode の呼び出し (TmpClient)
-      catalog.py       ファームウェアから復元した luci form と TMP opcode の一覧
-      exceptions.py    DecoError / DecoAuthError / DecoConnectionError
-    api/             FastAPI 層
-      routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
-      models.py        request / response モデル
-      service.py       クライアントを lock + worker thread で直列実行する DecoService
-      web.py           web UI の静的ファイルの配信 (キャッシュと埋め込み禁止のヘッダ)
-      static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)
-    settings.py      環境変数 (pydantic-settings)
-    main.py          FastAPI アプリと、例外 → HTTP status の対応
-  tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
-web/
-  astro.config.mjs   base (/static)・CSP・dev server の proxy
-  src/
-    pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)
-    components/      画面と共通の部品 (読み込みの状態の表示・確認のダイアログ)
-    lib/             API の呼び出し・OpenAPI からの操作の一覧・表示の整形
-```
-
-`deco/` はプロトコル層 (暗号化・ログイン・通信・base64 名の復号)、`api/` は Web 層という
-責務分離です。このうち、`deco/` から `api/`・`main.py`・`settings.py` への依存の禁止、`api/`・`deco/` の中の層の向き、
-外部ライブラリ (fastapi・Crypto・requests) を直接 import できるモジュールは、import-linter が `mise run lint` で検査します。
-
-```mermaid
-flowchart LR
-    main[main.py] --> settings[settings.py]
-    main --> routes[api/routes.py]
-    routes --> models[api/models.py]
-    routes --> service[api/service.py]
-    service --> client[deco/client.py]
-    service --> tmp[deco/tmp.py]
-    routes --> catalog[deco/catalog.py]
-    client --> crypto[deco/crypto.py]
-    client --> exceptions[deco/exceptions.py]
-    tmp --> crypto
-    tmp --> spake2p[deco/spake2p.py]
-    tmp --> exceptions
-    main --> exceptions
-```
+検査やテストは `mise run <task>` で実行します。タスクの一覧は末尾の「[タスク](#タスク)」にあります。
 
 ## 注意
 
 - ローカルネットワーク内 (同一サブネット) からの利用を想定しています。
+- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします。これで別のサイトのページから操作されるのを防ぎますが、GET による読み取りと、DNS rebinding (攻撃者のドメインをこのサーバーの IP アドレスに向け、`Origin` と `Host` を一致させる攻撃) は防げません。信頼できないページを開くブラウザから届くネットワークには置かないでください。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送してください (nginx なら `proxy_set_header Host $http_host;`)。
 - Deco のファームウェアによってレスポンスのフィールドが異なる場合があります。
   `/docs` の生 JSON も確認してください。
 
@@ -807,12 +431,6 @@ Docker イメージ deco-be85-api:latest を build する
 
 web UI をビルドし、API が /static/ で配信する api/src/api/static に置く
 
-## `check-docker-pins`
-
-- **Usage:** `check-docker-pins`
-
-Dockerfile の node のイメージと pnpm の配布物が、mise.lock の node・pnpm と同じ版か検査する
-
 ## `check-image`
 
 - Depends: build-image
@@ -826,6 +444,12 @@ Docker イメージを build し、read-only・capability なしで起動して 
 - **Usage:** `clean`
 
 キャッシュと coverage の生成物を削除する
+
+## `commitlint`
+
+- **Usage:** `commitlint`
+
+commit message を Conventional Commits で検査する。commit-msg の hook が message のファイルを --edit &lt;file> で渡して実行する
 
 ## `dev`
 
@@ -887,7 +511,7 @@ web UI の型 (astro check)、lint と整形 (biome) を検査する
 
 - **Usage:** `openapi-types`
 
-API の OpenAPI から、web UI の TypeScript の型 (web/src/lib/schema.d.ts) を生成する。lint-web が先に実行する
+API の OpenAPI から、web UI の TypeScript の型 (web/src/api/schema.d.ts) を生成する。lint-web が先に実行する
 
 ## `pre-commit`
 

@@ -1,4 +1,6 @@
 *
+!mise.toml
+!mise.lock
 !api/.python-version
 !api/pyproject.toml
 !api/uv.lock
@@ -16,7 +18,7 @@ api/src/api/static/
 !web/src/**/*.tsx
 !web/src/**/*.astro
 !web/src/**/*.css
-web/src/lib/schema.d.ts
+web/src/api/schema.d.ts
 # 拡張子で許可しても、.gitignore と同じく secret の名前のファイルと生成物は渡さない
 **/.env
 **/.env.*

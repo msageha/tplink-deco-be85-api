@@ -7,10 +7,10 @@ default_stages: [pre-commit, pre-push]
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       # ファイルを書き換える hook は commit 時だけに実行する。push 時は push する commit ではなく作業ツリーを見るので、
-      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の Python と web/ の整形の検査は lint・lint-web hook が行う。
+      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の整形の検査は lint・lint-web hook が行う。
       - id: trailing-whitespace
         stages: [pre-commit]
       - id: end-of-file-fixer
@@ -64,13 +64,6 @@ repos:
         language: system
         entry: mise exec -- hadolint
         types: [dockerfile]
-      - id: docker-pins
-        name: Check that Dockerfile pins the same node and pnpm as mise.lock
-        language: system
-        entry: mise run check-docker-pins
-        files: ^(Dockerfile|mise\.lock)$
-        pass_filenames: false
-        include_deleted: true
       # --force-exclude: prek はファイルを明示して渡すため、これが無いと typos.toml の extend-exclude が効かない
       - id: typos
         name: Check spelling with typos
@@ -118,8 +111,8 @@ repos:
         include_deleted: true
         stages: [pre-push]
       # Biome は web/biome.jsonc を web/ から読む (直下から --config-path で指すと設定の入れ子として拒否する) ので、
-      # web/ へ移り、渡されたパスから web/ を外して整形する。
-      # 先に依存を lockfile と揃える。pnpm install を並行して走らせないよう、ファイルを分けた並列実行をしない (require_serial)。
+      # web/ へ移り、渡されたパスから web/ を外して整形する。mise run format-web と同じく、先に依存を web/pnpm-lock.yaml と揃える。
+      # require_serial: ファイルを分けて並列に実行すると、同じ web/node_modules への pnpm install が重なる。
       - id: format-web
         name: Format web sources with biome
         language: system
@@ -144,13 +137,10 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+      # commitlint とその推移的な依存は tools/commitlint/pnpm-lock.yaml で固定し、mise の node・pnpm で動かす
+      # (language: node は prek が依存を lockfile なしで入れ、推移的な依存が環境を作るたびに変わる)。
       - id: commitlint
         name: Lint commit message with commitlint
-        # language: node により prek が node と依存を隔離環境へ自前インストールする。
-        # 版を指定しないと、prek が管理する node が無い環境では手元の node を版を問わず使うので、commitlint が動く版 (22.12.0 以上) に限る。
-        language: node
-        language_version: ">=22.12.0"
-        additional_dependencies:
-          ["@commitlint/cli@21.3.0", "@commitlint/config-conventional@21.3.0"]
-        entry: commitlint --edit
+        language: system
+        entry: mise run commitlint --edit
         stages: [commit-msg]

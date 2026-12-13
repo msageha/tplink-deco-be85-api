@@ -16,11 +16,12 @@
 !/README.md
 !/CLAUDE.md
 !/LICENSE
+!/docs/
+!/docs/*.md
 !/mise.toml
 !/mise.lock
 !/fnox.toml
 !/.pre-commit-config.yaml
-!/commitlint.config.mjs
 !/dprint.json
 !/typos.toml
 !/renovate.json
@@ -41,6 +42,14 @@
 /api/src/api/static/*
 !/api/src/api/static/.gitkeep
 
+# commit-msg の hook が使う commitlint の依存と設定。node_modules は追跡しない。
+!/tools/
+!/tools/commitlint/
+!/tools/commitlint/package.json
+!/tools/commitlint/pnpm-lock.yaml
+!/tools/commitlint/pnpm-workspace.yaml
+!/tools/commitlint/commitlint.config.mjs
+
 # node_modules・dist・.astro と、mise run openapi-types が生成する型は追跡しない。
 !/web/
 !/web/package.json
@@ -57,9 +66,9 @@
 !/web/src/**/*.tsx
 !/web/src/**/*.astro
 !/web/src/**/*.css
-/web/src/lib/schema.d.ts
+/web/src/api/schema.d.ts
 
-# `!/api/src/**` `!/api/tests/**` `!/web/src/**/` で広く許可した配下にも secret・生成物・editor の一時ファイルは入れない
+# `!/api/src/**` `!/api/tests/**` `!/web/src/**/` で広く許可した配下にも secret・生成物・editor やツールの手元の設定・一時ファイルは入れない
 .env
 .env.*
 *.pem
@@ -85,4 +94,4 @@ Thumbs.db
 tmp/
 .tmp/
 CLAUDE.local.md
-.claude/settings.local.json
+**/.claude/settings.local.json
