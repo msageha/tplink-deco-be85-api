@@ -114,18 +114,14 @@ run = """
 #!/usr/bin/env bash
 status=0
 pnpm exec astro check --minimumFailingSeverity hint || status=1
-# biome の exit code は --error-on-warnings でも info の診断を数えない (既定が info の規則がある) ので、JSON の report の diagnostics に 1 件でもあれば失敗にする。
+pnpm exec biome check . || status=1
+# biome の exit code は warning と info の診断を数えない (--error-on-warnings でも info は数えず、既定が info の規則がある) ので、JSON の report の diagnostics に 1 件でもあれば失敗にする。
 # SARIF などの reporter はファイルの位置や category を持たない診断を載せず、summary の件数はファイルの処理中の panic などの error を数えないので使わない。
 # JSON の reporter は experimental で形が変わりうるので、diagnostics の配列を読めなければ失敗にする。
-# JSON の reporter は使うたびに experimental である旨の 1 行を出し、止める option が無いので、その行だけを除く。
-# biome が失敗したときは report が書かれないことがあるので読まない。
-report="$(mktemp)" || exit 1
-trap 'rm -f "$report"' EXIT
-pnpm exec biome check --reporter=default --reporter=json --reporter-file="$report" . 2>&1 \\
-  | grep --line-buffered -v -F -x 'The `json` and `json-pretty` reporters are experimental and may change in patch releases.' >&2
-if [ "${PIPESTATUS[0]}" -eq 0 ]; then
-  node -e '
-const { diagnostics } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+# JSON の reporter は使うたびに experimental である旨を stderr に出し、止める option が無い。
+# 診断は上の実行が表示するので、ここでは stderr を捨てる。
+pnpm exec biome check --reporter=json . 2>/dev/null | node -e '
+const { diagnostics } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 if (!Array.isArray(diagnostics)) {
   console.error("biome JSON report has no diagnostics array");
   process.exit(1);
@@ -133,10 +129,7 @@ if (!Array.isArray(diagnostics)) {
 if (diagnostics.length > 0) {
   console.error(`biome reported ${diagnostics.length} diagnostic(s); every diagnostic, including info, must be fixed`);
   process.exit(1);
-}' "$report" || status=1
-else
-  status=1
-fi
+}' || status=1
 exit "$status"
 """
 
