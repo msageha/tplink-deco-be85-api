@@ -1,0 +1,12 @@
+{
+  "name": "commitlint-hook",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

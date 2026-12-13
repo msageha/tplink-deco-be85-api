@@ -28,8 +28,12 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
     server: {
-      // astro dev だけ API と origin が分かれるので、API (`mise run dev`) へ proxy する。
-      proxy: { "/api": "http://127.0.0.1:8000", "/openapi.json": "http://127.0.0.1:8000" },
+      // astro dev だけ API と origin が分かれるので、API (`mise run dev`) へ proxy する。API は状態を変える要求の Origin を Host と
+      // 照合するので、Host をブラウザが送ったまま転送する (文字列だけの指定は Host を転送先に書き換える)。
+      proxy: {
+        "/api": { target: "http://127.0.0.1:8000", changeOrigin: false },
+        "/openapi.json": "http://127.0.0.1:8000",
+      },
     },
   },
 });

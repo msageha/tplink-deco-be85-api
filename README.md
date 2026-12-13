@@ -194,13 +194,14 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
 
 ### エラー
 
-| Status    | 意味                                                                                 |
-| --------- | ------------------------------------------------------------------------------------ |
-| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)                |
-| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)        |
-| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない |
-| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                      |
-| 504       | ルーターに到達できない (`DecoConnectionError`)                                       |
+| Status    | 意味                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)                                        |
+| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)                                |
+| 403       | ブラウザが別の origin のページから送った、状態を変えるリクエスト (`Origin` のホストとポートが `Host` と違う) |
+| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない                         |
+| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                                              |
+| 504       | ルーターに到達できない (`DecoConnectionError`)                                                               |
 
 422 の `detail` はどの項目がなぜ不正かを返し、送った値 (パスワード等) は含めません。
 
@@ -371,6 +372,7 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 ## 注意
 
 - ローカルネットワーク内 (同一サブネット) からの利用を想定しています。
+- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします (別のサイトのページからの操作を防ぐため)。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送してください (nginx なら `proxy_set_header Host $http_host;`)。
 - Deco のファームウェアによってレスポンスのフィールドが異なる場合があります。
   `/docs` の生 JSON も確認してください。
 
@@ -438,6 +440,12 @@ Docker イメージを build し、read-only・capability なしで起動して 
 - **Usage:** `clean`
 
 キャッシュと coverage の生成物を削除する
+
+## `commitlint`
+
+- **Usage:** `commitlint`
+
+commit message を Conventional Commits で検査する。commit-msg の hook が message のファイルを --edit &lt;file> で渡して実行する
 
 ## `dev`
 

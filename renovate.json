@@ -27,7 +27,7 @@
   "updateNotScheduled": false,
   "packageRules": [
     {
-      "description": "lock file maintenance は api/uv.lock と web/pnpm-lock.yaml だけに行う。mise.toml のツールは exact version なので、mise.lock は版の bump と同じ PR で更新すれば足りる",
+      "description": "lock file maintenance は api/uv.lock と、web と tools/commitlint の pnpm-lock.yaml だけに行う。mise.toml のツールは exact version なので、mise.lock は版の bump と同じ PR で更新すれば足りる",
       "matchManagers": [
         "mise"
       ],
@@ -88,7 +88,21 @@
       "updateNotScheduled": false
     },
     {
-      "description": "lock file maintenance には公開日時が無く minimumReleaseAge の判定が常に pending になるので、7 日の猶予は api/pyproject.toml の exclude-newer と web/pnpm-workspace.yaml の minimumReleaseAge で守り、CI が通れば自動で merge する (schedule の外でも merge できるよう updateNotScheduled を有効にする)",
+      "description": "GitHub の tag で版を判定する更新 (workflow の action、pre-commit の hook、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる (上の GHCR・GCR と同じく schedule の外では更新しない)",
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review",
+      "automerge": false,
+      "updateNotScheduled": false
+    },
+    {
+      "description": "lock file maintenance には公開日時が無く minimumReleaseAge の判定が常に pending になるので、7 日の猶予は api/pyproject.toml の exclude-newer と web と tools/commitlint の pnpm-workspace.yaml の minimumReleaseAge で守り、CI が通れば自動で merge する (schedule の外でも merge できるよう updateNotScheduled を有効にする)",
       "matchUpdateTypes": [
         "lockFileMaintenance"
       ],

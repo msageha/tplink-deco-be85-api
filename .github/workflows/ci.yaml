@@ -57,6 +57,10 @@ jobs:
       - name: Run prek
         run: mise run pre-commit
 
+      # commit-msg の hook は CI では走らないので、tools/commitlint の依存が lockfile どおりに入り、設定を解決できるかをここで確かめる
+      - name: Check commitlint dependencies and config
+        run: mise run commitlint --print-config
+
   gitleaks:
     name: gitleaks
     runs-on: ubuntu-24.04

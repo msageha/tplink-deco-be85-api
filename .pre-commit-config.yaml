@@ -137,13 +137,10 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+      # commitlint とその推移的な依存は tools/commitlint/pnpm-lock.yaml で固定し、mise の node・pnpm で動かす
+      # (language: node は prek が依存を lockfile なしで入れ、推移的な依存が環境を作るたびに変わる)。
       - id: commitlint
         name: Lint commit message with commitlint
-        # language: node により prek が node と依存を隔離環境へ自前インストールする。
-        # 版を指定しないと、prek が管理する node が無い環境では手元の node を版を問わず使うので、commitlint が動く版 (22.12.0 以上) に限る。
-        language: node
-        language_version: ">=22.12.0"
-        additional_dependencies:
-          ["@commitlint/cli@21.3.0", "@commitlint/config-conventional@21.3.0"]
-        entry: commitlint --edit
+        language: system
+        entry: mise run commitlint --edit
         stages: [commit-msg]
