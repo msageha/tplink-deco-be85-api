@@ -362,6 +362,17 @@ class RebootRequest(_Request):
     )
 
 
+class SystemLogRequest(_Request):
+    level: int = Field(
+        default=8,
+        ge=1,
+        le=8,
+        description="/system/log-types の value (1 ALERT 〜 7 DEBUG、8 ALL)。その重要度までのログを含む",
+    )
+    index: int = Field(default=0, ge=0, description="0 始まりのページ番号")
+    limit: int = Field(default=100, ge=1, description="1 ページの件数")
+
+
 class RawRequest(_Request):
     """任意の Deco エンドポイントへのパススルー。"""
 

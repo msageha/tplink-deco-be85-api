@@ -196,9 +196,7 @@ function SystemLog() {
   const [index, setIndex] = useState(0);
   const load = useCallback(
     async (signal: AbortSignal) =>
-      readLogPage(
-        await api.GET("/api/system/log", { params: { query: { index } }, signal }).then(unwrap),
-      ),
+      readLogPage(await api.POST("/api/system/log", { body: { index }, signal }).then(unwrap)),
     [index],
   );
   const { state, reload } = useLoad(load);

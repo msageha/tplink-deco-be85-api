@@ -3,6 +3,8 @@ import { ApiError } from "@/api/client";
 // API の失敗の status (api/src/main.py の例外との対応。500 は API の想定外の失敗)。
 const BAD_REQUEST = 400;
 const UNAUTHORIZED = 401;
+// 状態を変える要求を、開いたページの origin が API の Host と違うために API が拒んだ (api/src/main.py)。
+const FORBIDDEN = 403;
 const PAYLOAD_TOO_LARGE = 413;
 const UNPROCESSABLE = 422;
 const INTERNAL_SERVER_ERROR = 500;
@@ -23,6 +25,8 @@ function summarize(error: unknown): string {
       return "入力した内容に誤りがあります。内容を確かめてください。";
     case UNAUTHORIZED:
       return "Deco にログインできませんでした。サーバーに設定した Deco の管理パスワードを確かめてください。";
+    case FORBIDDEN:
+      return "このページからの操作はサーバーに拒否されました。サーバーのアドレスを直接開いて操作してください。";
     case PAYLOAD_TOO_LARGE:
       return "設定の内容が長すぎて Deco に送れませんでした。";
     case BAD_GATEWAY:

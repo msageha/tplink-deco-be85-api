@@ -26,7 +26,7 @@ body:
     id: actual
     attributes:
       label: 実際の動作
-      description: 実際にどのような動作になったか (API の status code と応答の本文。MAC アドレス・SSID・IP アドレス・パスワード・email は伏せてください)
+      description: 実際にどのような動作になったか (API の status code と、応答の本文のうち関係する部分。MAC アドレス・SSID・IP アドレス・パスワード・email・秘密鍵 (WireGuard の鍵など)・トークンは伏せてください)
   - type: textarea
     id: env
     attributes:

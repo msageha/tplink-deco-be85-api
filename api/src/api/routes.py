@@ -1,6 +1,6 @@
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.models import (
     ClientDevice,
@@ -16,6 +16,7 @@ from api.models import (
     RawRequest,
     RebootRequest,
     SpeedTest,
+    SystemLogRequest,
     TimeSettings,
     WifiBand,
     WifiNetwork,
@@ -380,22 +381,19 @@ async def system_log_types(service: Service) -> Any:
     return await service.run(service.client.get_log_types)
 
 
-@router.get("/system/log", tags=["system"])
-async def system_log(
-    *,
-    service: Service,
-    level: Annotated[int, Query(ge=1, le=8)] = 8,
-    index: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1)] = 100,
-) -> dict[str, Any]:
+@router.post("/system/log", tags=["system"])
+async def system_log(*, body: SystemLogRequest, service: Service) -> dict[str, Any]:
     """
-    システムログを 1 ページ分取得する。
+    システムログを 1 ページ分取得する。応答の totalNum は、limit での総ページ数。
 
-    level は /system/log-types の value (8 = ALL)。index は 0 始まりのページ番号、limit は
-    1 ページの件数で、応答の totalNum はその limit での総ページ数。
+    ルーターにログのスナップショットを作らせてから読むので、GET ではなく POST にする
+    (GET は別のサイトのページからも送れ、状態を変える要求を拒む Origin の照合の対象外)。
     """
     return await service.run(
-        service.client.get_system_log, level=level, index=index, limit=limit
+        service.client.get_system_log,
+        level=body.level,
+        index=body.index,
+        limit=body.limit,
     )
 
 

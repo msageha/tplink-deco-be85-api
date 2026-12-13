@@ -1,4 +1,4 @@
-"""GET /api/system/log: ルーターに level で絞ったログを build させてから、1 ページ分を read する。"""
+"""POST /api/system/log: ルーターに level で絞ったログを build させてから、1 ページ分を read する。"""
 
 import threading
 import time
@@ -39,8 +39,8 @@ def test_log_page_is_built_for_level_then_read(
     stack.reset()
     _respond_log(stack, page=page)
 
-    response = stack.api.get(
-        "/api/system/log", params={"level": level, "index": index, "limit": limit}
+    response = stack.api.post(
+        "/api/system/log", json={"level": level, "index": index, "limit": limit}
     )
 
     assert response.status_code == 200
@@ -55,7 +55,7 @@ def test_log_defaults_to_all_levels_first_page_of_100(stack: Stack) -> None:
     stack.reset()
     _respond_log(stack, page={})
 
-    assert stack.api.get("/api/system/log").status_code == 200
+    assert stack.api.post("/api/system/log", json={}).status_code == 200
     assert stack.router.calls == [
         RouterCall(_LOG, "build", {"level": 8}),
         RouterCall(_LOG, "read", {"index": 0, "limit": 100}),
@@ -92,8 +92,8 @@ def test_concurrent_log_requests_each_read_the_level_they_built(stack: Stack) ->
     levels = list(range(1, 9))
 
     def fetch(level: int) -> tuple[int, Any]:
-        response = Api(stack.api.base_url).get(
-            "/api/system/log", params={"level": level}
+        response = Api(stack.api.base_url).post(
+            "/api/system/log", json={"level": level}
         )
         return response.status_code, response.json()
 
@@ -114,12 +114,12 @@ _out_of_range = st.one_of(
 
 
 @given(params=_out_of_range)
-def test_log_query_out_of_range_is_rejected_without_contacting_router(
+def test_log_request_out_of_range_is_rejected_without_contacting_router(
     *, stack: Stack, params: dict[str, int]
 ) -> None:
     stack.reset()
 
-    response = stack.api.get("/api/system/log", params=params)
+    response = stack.api.post("/api/system/log", json=params)
 
     assert response.status_code == 422
     assert stack.router.arrivals == []

@@ -181,7 +181,7 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
 | GET    | `/api/system/component-info`               | ERP / 省電力等のコンポーネント情報              |
 | GET    | `/api/system/switch-list`                  | UI 機能スイッチ                                 |
 | GET    | `/api/system/log-types`                    | ログ種別 (`/api/system/log` の `level`)         |
-| GET    | `/api/system/log`                          | システムログ (`?level=&index=&limit=`)          |
+| POST   | `/api/system/log`                          | システムログ (`{"level", "index", "limit"}`)    |
 | GET    | `/api/system/firmware`                     | ファームウェア更新の有無 (cloud に問い合わせ)   |
 | POST   | `/api/reboot`                              | Deco の再起動 (`confirm=true` 必須)             |
 | POST   | `/api/raw`                                 | 任意エンドポイントへの汎用パススルー            |
@@ -271,10 +271,14 @@ curl -X POST http://127.0.0.1:8000/api/wireless/config \
 
 `admin/log_export?form=feedback_log` を `operation:build` → `operation:read` の順に呼びます
 (Web UI と同じ手順。build でルーター側に level で絞ったスナップショットを作らせる)。
+ルーターの状態を変えるので、GET ではなく POST で受けます。
 
 ```bash
-curl 'http://127.0.0.1:8000/api/system/log?level=3&index=0&limit=100'
+curl -X POST http://127.0.0.1:8000/api/system/log \
+  -H 'Content-Type: application/json' -d '{"level":3,"index":0,"limit":100}'
 ```
+
+JSON の本文は必須で (無いと 422)、項目はすべて省略でき、省略した項目は既定値になります (`{}` で全レベルの先頭ページ)。
 
 - `level`: `/api/system/log-types` の `value` (1 ALERT 〜 7 DEBUG、8 ALL。既定 8)。その重要度までを含む
 - `index`: 0 始まりのページ番号 (既定 0)
@@ -372,7 +376,7 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 ## 注意
 
 - ローカルネットワーク内 (同一サブネット) からの利用を想定しています。
-- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします (別のサイトのページからの操作を防ぐため)。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送してください (nginx なら `proxy_set_header Host $http_host;`)。
+- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします。これで別のサイトのページから操作されるのを防ぎますが、GET による読み取りと、DNS rebinding (攻撃者のドメインをこのサーバーの IP アドレスに向け、`Origin` と `Host` を一致させる攻撃) は防げません。信頼できないページを開くブラウザから届くネットワークには置かないでください。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送してください (nginx なら `proxy_set_header Host $http_host;`)。
 - Deco のファームウェアによってレスポンスのフィールドが異なる場合があります。
   `/docs` の生 JSON も確認してください。
 
