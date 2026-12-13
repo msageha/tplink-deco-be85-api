@@ -1,13 +1,13 @@
 import { type SubmitEvent, useRef, useState } from "react";
 
+import { api, unwrap } from "@/api/client";
+import type { components } from "@/api/schema";
 import { EnableSwitch } from "@/components/EnableSwitch";
 import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite, type Write } from "@/components/useConfirmedWrite";
 import { WifiCredentials } from "@/components/WifiCredentials";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { api, unwrap } from "@/lib/api";
-import type { components } from "@/lib/schema";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 import { diffSettings, type EditableSettings, readNetwork } from "@/lib/wifi";
 

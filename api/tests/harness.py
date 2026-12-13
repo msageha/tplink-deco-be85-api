@@ -123,8 +123,8 @@ class FakeDeco:
     """
     1 台の Deco を模した HTTP サーバー。
 
-    ログインは README の手順 (keys → auth → login) だけを受け付け、公開鍵と seq はその都度
-    作り直す。署名は README の形式 (平文 53 byte ごとの RSA ブロック) だけを受け付ける。
+    ログインは docs/protocol.md の手順 (keys → auth → login) だけを受け付け、公開鍵と seq はその都度
+    作り直す。署名は docs/protocol.md の形式 (平文 53 byte ごとの RSA ブロック) だけを受け付ける。
     ログイン後のエンドポイントは、`respond` で登録した (path, operation) の envelope
     (params から envelope を作る関数でもよい) を暗号化して返し、未登録なら実機と同じ
     `no such callback` を返す。`respond_raw` で登録した応答は暗号化せずにそのまま返す。

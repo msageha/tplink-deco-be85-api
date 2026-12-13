@@ -15,7 +15,7 @@ typos = "1.52.2"
 zizmor = "1.33.1"
 # jactionlint が run: スクリプトの検査に使う。ローカルと CI で検査内容が変わらないように pin する
 shellcheck = "0.11.0"
-# web/ の build と検査に使う。Dockerfile の web の stage の node の image と pnpm の配布物も同じ版にする
+# web/ の build と検査に使う。Dockerfile の web の stage も mise.lock からこの版を入れる
 node = "26.14.0"
 pnpm = "12.27.0"
 
@@ -90,7 +90,7 @@ dir = "{{config_root}}/web"
 run = "pnpm run dev"
 
 [tasks.openapi-types]
-description = "API の OpenAPI から、web UI の TypeScript の型 (web/src/lib/schema.d.ts) を生成する。lint-web が先に実行する"
+description = "API の OpenAPI から、web UI の TypeScript の型 (web/src/api/schema.d.ts) を生成する。lint-web が先に実行する"
 depends = ["install-web"]
 # OpenAPI の生成は Deco に接続しないが、settings は import 時に必須の環境変数を検証するので、ダミーの値を渡す。
 run = """
@@ -101,7 +101,7 @@ trap 'rm -rf "$work"' EXIT
 PASSWORD=dummy TPLINK_EMAIL=dummy@example.com DECO_HOST=http://192.0.2.1 PYTHONPATH=api/src \
   uv run --locked --project api python -c 'import json, sys; from main import app; json.dump(app.openapi(), sys.stdout)' \
   > "$work/openapi.json"
-pnpm --dir web exec openapi-typescript "$work/openapi.json" --output src/lib/schema.d.ts
+pnpm --dir web exec openapi-typescript "$work/openapi.json" --output src/api/schema.d.ts
 """
 
 [tasks.lint-web]
@@ -113,7 +113,20 @@ run = """
 #!/usr/bin/env bash
 status=0
 pnpm exec astro check --minimumFailingSeverity hint || status=1
-pnpm exec biome check --error-on-warnings . || status=1
+# biome の exit code には warning と info の診断が反映されない (既定が info の規則がある) ので、SARIF の report に診断が 1 件でもあれば失敗にする。
+# biome が失敗したときは report が書かれないことがあるので読まない。
+report="$(mktemp)" || exit 1
+trap 'rm -f "$report"' EXIT
+if pnpm exec biome check --reporter=default --reporter=sarif --reporter-file="$report" .; then
+  node -e '
+const { runs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+if (runs.some((run) => run.results.length > 0)) {
+  console.error("biome reported diagnostics; every diagnostic, including info, must be fixed");
+  process.exit(1);
+}' "$report" || status=1
+else
+  status=1
+fi
 exit "$status"
 """
 
@@ -209,42 +222,6 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
 done
 """
 
-[tasks.check-docker-pins]
-description = "Dockerfile の node のイメージと pnpm の配布物が、mise.lock の node・pnpm と同じ版か検査する"
-# Renovate は mise.toml と Dockerfile の更新候補を別々に選ぶ (Docker Hub の tag が公開から 7 日に満たないと、mise 側だけが上がる) ので、
-# 片方だけを上げた変更をこの検査 (docker-pins hook) で止める。
-run = '''
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# ///
-import re
-import sys
-import tomllib
-from pathlib import Path
-
-tools = tomllib.loads(Path("mise.lock").read_text(encoding="utf-8"))["tools"]
-dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
-(node,) = tools["node"]
-(pnpm,) = tools["pnpm"]
-errors = []
-node_tags = re.findall(r"^FROM node:(\S+?)-", dockerfile, flags=re.MULTILINE)
-if node_tags != [node["version"]]:
-    errors.append(f"node image {node_tags} != mise.lock node {node['version']}")
-pnpm_assets = set(
-    re.findall(r"--checksum=(sha256:[0-9a-f]+)\s*\\\s*(https://github\.com/pnpm/\S+)", dockerfile)
-)
-locked_assets = {
-    (pnpm[f"platforms.{platform}"]["checksum"], pnpm[f"platforms.{platform}"]["url"])
-    for platform in ("linux-x64", "linux-arm64")
-}
-if pnpm_assets != locked_assets:
-    errors.append(f"pnpm assets {sorted(pnpm_assets)} != mise.lock {sorted(locked_assets)}")
-for error in errors:
-    print(f"Dockerfile does not match mise.lock: {error}", file=sys.stderr)
-sys.exit(1 if errors else 0)
-'''
-
 [tasks.clean]
 description = "キャッシュと coverage の生成物を削除する"
 dir = "{{config_root}}/api"
@@ -255,7 +232,8 @@ run = [
 
 [tasks.docs]
 description = "README.md のタスク一覧を、mise.toml のタスクの定義から生成し直す。mise.toml か README.md を commit するときは hook が自動で実行する"
-run = "mise generate task-docs --inject --output README.md"
+# mise generate task-docs は mise.local.toml や MISE_ENV で読む mise.<env>.toml などの個人の設定のタスクも書き出すので、このリポジトリの mise.toml だけを読ませる。
+run = "MISE_ENV= MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise generate task-docs --inject --output README.md"
 
 [hooks]
 # uv sync で api/.venv を、pnpm install で web/node_modules を用意し、prek install で git hooks (pre-commit / pre-push / commit-msg / pre-merge-commit) を登録する。

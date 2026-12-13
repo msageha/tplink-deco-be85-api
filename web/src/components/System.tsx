@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 
+import { api, unwrap } from "@/api/client";
+import type { components } from "@/api/schema";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
@@ -7,10 +9,8 @@ import { ProblemText } from "@/components/ProblemText";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { api, unwrap } from "@/lib/api";
 import { describeProblem, type Problem } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
-import type { components } from "@/lib/schema";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
 type FirmwareStatus = components["schemas"]["FirmwareStatus"];

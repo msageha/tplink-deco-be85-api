@@ -1,7 +1,8 @@
 import createClient from "openapi-fetch";
 
 import { isRecord } from "@/lib/record";
-import type { paths } from "@/lib/schema";
+
+import type { paths } from "./schema";
 
 interface FetchResult<T> {
   data?: T;

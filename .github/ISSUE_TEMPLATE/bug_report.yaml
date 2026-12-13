@@ -26,20 +26,15 @@ body:
     id: actual
     attributes:
       label: 実際の動作
-      description: 実際にどのような動作になったか
+      description: 実際にどのような動作になったか (API の status code と応答の本文。MAC アドレス・SSID・IP アドレス・パスワード・email は伏せてください)
   - type: textarea
     id: env
     attributes:
       label: 環境情報
       value: |
-        - OS:
-        - バージョン:
-        - デバイス/ブラウザ:
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: スクリーンショット
-      description: 該当する場合は添付してください
+        - 起動方法 (mise run dev / Docker):
+        - Deco のファームウェア (GET /api/system/firmware の software_ver):
+        - このサーバーの commit (git rev-parse --short HEAD。Docker はイメージを build した時点の commit):
   - type: textarea
     id: notes
     attributes:

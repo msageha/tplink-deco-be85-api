@@ -16,6 +16,8 @@
 !/README.md
 !/CLAUDE.md
 !/LICENSE
+!/docs/
+!/docs/*.md
 !/mise.toml
 !/mise.lock
 !/fnox.toml
@@ -57,9 +59,9 @@
 !/web/src/**/*.tsx
 !/web/src/**/*.astro
 !/web/src/**/*.css
-/web/src/lib/schema.d.ts
+/web/src/api/schema.d.ts
 
-# `!/api/src/**` `!/api/tests/**` `!/web/src/**/` で広く許可した配下にも secret・生成物・editor の一時ファイルは入れない
+# `!/api/src/**` `!/api/tests/**` `!/web/src/**/` で広く許可した配下にも secret・生成物・editor やツールの手元の設定・一時ファイルは入れない
 .env
 .env.*
 *.pem
@@ -85,4 +87,4 @@ Thumbs.db
 tmp/
 .tmp/
 CLAUDE.local.md
-.claude/settings.local.json
+**/.claude/settings.local.json

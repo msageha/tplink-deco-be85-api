@@ -15,11 +15,11 @@
     "description": "api/.python-version の Python の minor は、依存とツールの対応を確かめてから手で上げる",
     "enabled": false
   },
+  "minimumReleaseAge": "7 days",
   "vulnerabilityAlerts": {
-    "description": "脆弱性の alert による更新は minimumReleaseAge を外して PR を出すので、7 日の猶予を置かずに merge されないよう、自動で merge せず人手でレビューする",
+    "description": "脆弱性の alert による更新は 7 日の猶予を待たずに作られる (minimumReleaseAge が外れる) ので、packageRules の automerge を上書きし、人がレビューして merge する",
     "automerge": false
   },
-  "minimumReleaseAge": "7 days",
   "platformAutomerge": false,
   "schedule": [
     "before 9am on monday"
@@ -48,7 +48,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "PR の乱立を防ぐため、major 以外の版の更新を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
+      "description": "PR の乱立を防ぐため、major 以外の版の更新 (node・pnpm を含む) を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
       "matchUpdateTypes": [
         "minor",
         "patch"
@@ -60,20 +60,7 @@
       "updateNotScheduled": true
     },
     {
-      "description": "node・pnpm は mise.toml と Dockerfile の更新候補の公開日時を別々に判定するので、片方だけが上がると docker-pins の検査で CI が失敗する。それで他の依存の自動 merge まで止めないよう、上の集約 PR と同じ扱いのまま別の PR に分ける",
-      "matchDepNames": [
-        "node",
-        "pnpm"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "node and pnpm",
-      "groupSlug": "node-pnpm"
-    },
-    {
-      "description": "版の変わらない digest の更新は、tag の付け替え (乗っ取られた action の公開でよく起きる) でも起きるので人手でレビューする。参照を新しく固定する pin も、固定する対象を人が確かめる。自動で merge しない更新が上の集約 PR に入ると集約 PR 全体が自動で merge されなくなるので、別の PR に分ける",
+      "description": "版の変わらない digest の更新は、tag の付け替え (乗っ取られた action の公開でよく起きる) でも起きるので、pin とあわせて人手でレビューする。自動で merge しない更新が上の集約 PR に入ると集約 PR 全体が自動で merge されなくなるので、別の PR に分ける",
       "matchUpdateTypes": [
         "pin",
         "digest",
@@ -83,7 +70,7 @@
       "groupSlug": "non-major-review"
     },
     {
-      "description": "GHCR・GCR のベースイメージは公開日時が無く 7 日の猶予を置けないので、版の更新も人手でレビューする PR に入れる (自動で merge しないので、上の集約 PR と違い schedule の外では更新しない)",
+      "description": "GHCR・GCR のベースイメージは公開日時が無く 7 日の猶予を置けないので、版の更新も人手でレビューする PR に入れる。minor・patch は上の集約 PR の rule にも当たり updateNotScheduled: true を受け継ぐので、レビュー用の PR を schedule の外で更新しないよう false に戻す",
       "matchDatasources": [
         "docker"
       ],
@@ -101,18 +88,6 @@
       "updateNotScheduled": false
     },
     {
-      "description": "major は自動で merge せず、人手でレビューする。node・pnpm の major は、mise.toml・Dockerfile・web/package.json で版がずれないよう、同じ回に候補になったものを 1 つの PR にまとめる",
-      "matchDepNames": [
-        "node",
-        "pnpm"
-      ],
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "groupName": "node and pnpm major",
-      "groupSlug": "node-pnpm-major"
-    },
-    {
       "description": "lock file maintenance には公開日時が無く minimumReleaseAge の判定が常に pending になるので、7 日の猶予は api/pyproject.toml の exclude-newer と web/pnpm-workspace.yaml の minimumReleaseAge で守り、CI が通れば自動で merge する (schedule の外でも merge できるよう updateNotScheduled を有効にする)",
       "matchUpdateTypes": [
         "lockFileMaintenance"
@@ -124,20 +99,6 @@
     }
   ],
   "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Dockerfile の ADD が取る pnpm の release asset の、URL のバージョンと sha256 を更新する (tag は v prefix 付きなので currentValue に含めて照合する)。mise.toml の pnpm は mise manager が更新する",
-      "managerFilePatterns": [
-        "/(^|/)Dockerfile$/"
-      ],
-      "matchStrings": [
-        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64})\\s*\\\\\\s*https://github\\.com/pnpm/pnpm/releases/download/(?<currentValue>v\\d+\\.\\d+\\.\\d+)/"
-      ],
-      "datasourceTemplate": "github-release-attachments",
-      "packageNameTemplate": "pnpm/pnpm",
-      "depNameTemplate": "pnpm",
-      "versioningTemplate": "semver"
-    },
     {
       "customType": "regex",
       "description": "dprint.json の公式プラグイン (dprint/dprint-plugin-*) の WASM URL を更新する。@ 以降の sha256 checksum は github-release-attachments datasource が release asset (plugin.wasm) の実ハッシュ照合で追従させる",

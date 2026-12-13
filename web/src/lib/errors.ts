@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api";
+import { ApiError } from "@/api/client";
 
 // API の失敗の status (api/src/main.py の例外との対応。500 は API の想定外の失敗)。
 const BAD_REQUEST = 400;
