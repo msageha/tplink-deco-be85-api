@@ -412,6 +412,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / ghcr.io / gcr.io に限り、
   OCI label (`org.opencontainers.image.source` / `licenses`) を必須にしています。Dockerfile 内の
   `# hadolint ignore=` は無効にしているので、除外が要るときは `.hadolint.yaml` の `ignored` に書きます。
+- docker-pins hook: `Dockerfile` の node のイメージと pnpm の配布物が `mise.lock` の node・pnpm と同じ版かを `mise run check-docker-pins` で検査します。
 - [typos](https://github.com/crate-ci/typos): 英単語の typo 検査 (`typos` hook)。`typos.toml` で綴りを米国英語に
   統一し、生成物の `uv.lock` / `mise.lock` / `pnpm-lock.yaml` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
   で単語ごとに、外部ツールの option 名のように綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごとに除外します。`[files] extend-exclude` でファイルごと外すのは、生成物のように中身を直せないファイルだけです。
@@ -452,13 +453,13 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
 - `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
   `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージと pnpm は Dockerfile manager と
-  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます (公開日時は別々に判定されるので、片方だけが先に上がることがあります)。
+  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます。公開日時は別々に判定されるので片方だけが先に上がることがありますが、その PR は `docker-pins` hook (`mise run check-docker-pins`) の検査で CI が失敗して自動ではマージされず、もう片方も上がる次の更新で通ります。
 - `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
   - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GHCR・GCR のこの 2 つは `minimumReleaseAge` を
-    判定できません。公開日時が無い更新は 7 日の猶予期間を置かずに出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
-  - tag を変えない digest の更新 (distroless の OS パッケージの修正等) も、他の依存と同じ PR で自動マージされます。
+    判定できません。この 2 つは、公開日時が無くても 7 日の猶予期間を置かずに更新を出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
+  - この 2 つは、版の更新も人手でレビューする PR に入れ、自動マージしません。
 
 次は Renovate の対象外で、手で書き換えます。
 
@@ -466,10 +467,12 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、major の PR への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く)。major 以外の更新 (ベースイメージ・node・pnpm を含む) は 1 つの PR に
-集約し、`minimumReleaseAge` (7 日) 経過後 (公開日時を取れない GHCR・GCR のベースイメージは猶予期間なし)、Renovate が全 status check の成功を確かめて自動マージします
+更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GHCR・GCR のベースイメージ) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含む) は 1 つの PR に
+集約し、`minimumReleaseAge` (7 日) 経過後、Renovate が全 status check の成功を確かめて自動マージします
 (`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
-この時間帯の外でも更新・merge します。major は個別 PR で人手レビューします。
+この時間帯の外でも更新・merge します。版の変わらない digest の更新と pin は、tag を別の commit や image に付け替えたとき
+(乗っ取られた action やイメージの公開を含む) に起きるので、GHCR・GCR のベースイメージの版の更新とともに別の 1 つの PR にまとめ、人手でレビューします。
+major は個別 PR で人手レビューします。
 
 ### CI
 
@@ -796,9 +799,17 @@ Docker イメージ deco-be85-api:latest を build する
 
 ## `build-web`
 
+- Depends: install-web
+
 - **Usage:** `build-web`
 
 web UI をビルドし、API が /static/ で配信する api/src/api/static に置く
+
+## `check-docker-pins`
+
+- **Usage:** `check-docker-pins`
+
+Dockerfile の node のイメージと pnpm の配布物が、mise.lock の node・pnpm と同じ版か検査する
 
 ## `check-image`
 
@@ -842,9 +853,17 @@ API の Python のファイルを整形し、import を並べ替える
 
 ## `format-web`
 
+- Depends: install-web
+
 - **Usage:** `format-web`
 
 web UI のファイルを整形し、import と CSS のプロパティを並べ替える
+
+## `install-web`
+
+- **Usage:** `install-web`
+
+web UI の依存を web/pnpm-lock.yaml どおりに入れる。web UI のタスクが先に実行する
 
 ## `lint`
 
@@ -861,6 +880,8 @@ API の Python の lint と整形 (ruff)、モジュール間の依存の向き 
 web UI の型 (astro check)、lint と整形 (biome) を検査する
 
 ## `openapi-types`
+
+- Depends: install-web
 
 - **Usage:** `openapi-types`
 

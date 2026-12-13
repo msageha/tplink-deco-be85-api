@@ -36,7 +36,7 @@ Python のプロジェクト (`pyproject.toml`・`uv.lock`・`src/`・`tests/`) 
 - json / yaml / markdown / toml / Dockerfile は dprint、python は ruff、`web/` の ts / tsx / astro / css は biome で整形する。手で整えず、`mise run format` (python)・`mise run format-web` (web) と `mise run pre-commit` (全種類) に任せる。
 - ruff / ty / import-linter は `uv run --locked` で `api/uv.lock` のバージョンを使う。pre-commit 側にバージョンを持たず、hook は mise の task か `mise exec -- uv run --locked --project api` を呼ぶ。
 - `.gitignore` はホワイトリスト方式。新しいファイルを追跡するときは対応する `!` の行を追記する。
-- `web/` の依存は pnpm で入れ、`web/pnpm-workspace.yaml` が公開から 7 日未満の版を拒む。node と pnpm の版は `mise.toml` と `Dockerfile` の web の stage (node のイメージと pnpm の配布物の URL・sha256) で揃える。
+- `web/` の依存は pnpm で入れ、`web/pnpm-workspace.yaml` が公開から 7 日未満の版を拒む。node と pnpm の版は `mise.toml` と `Dockerfile` の web の stage (node のイメージと pnpm の配布物の URL・sha256) で揃える (`mise run check-docker-pins` が commit 時と CI で食い違いを検査する)。
 - ツールは `mise.toml` に exact version で pin し、変更したら `mise lock` で `mise.lock` を追従させる。Python 本体は uv が管理する。
 - Python は 3.14 以上で、minor は `api/.python-version` で固定する (uv が手元・CI・Docker の build で読む)。ruff・ty は strict に設定している (例: 2 引数目以降は keyword-only、相対 import 禁止、ty は全規則を error)。
 - lint の指摘は原因を直し、設定 (ruff・ty の規則、`.hadolint.yaml` の severity・`trustedRegistries`・`label-schema`、hook や `mise run zizmor` の option) を緩めて通さない。原因を直せない誤検知だけを除外し、理由を添える: python は規則名付きの `# noqa: <code>`・`# ty: ignore[<rule>]` (`# type: ignore` は無効)、hadolint は `.hadolint.yaml` の `ignored` (Dockerfile 内の `# hadolint ignore=` は効かない)、typos は `typos.toml` の `[default.extend-words]` (綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごと)。jactionlint と zizmor は ignore コメントと設定ファイルによる除外を効かせない (`--no-ignores`) ので、指摘は workflow を直して解消する。

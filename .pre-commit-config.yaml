@@ -64,6 +64,12 @@ repos:
         language: system
         entry: mise exec -- hadolint
         types: [dockerfile]
+      - id: docker-pins
+        name: Check that Dockerfile pins the same node and pnpm as mise.lock
+        language: system
+        entry: mise run check-docker-pins
+        files: ^(Dockerfile|mise\.lock)$
+        pass_filenames: false
       # --force-exclude: prek はファイルを明示して渡すため、これが無いと typos.toml の extend-exclude が効かない
       - id: typos
         name: Check spelling with typos
