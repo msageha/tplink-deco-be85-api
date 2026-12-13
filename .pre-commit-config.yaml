@@ -119,11 +119,13 @@ repos:
         stages: [pre-push]
       # Biome は web/biome.jsonc を web/ から読む (直下から --config-path で指すと設定の入れ子として拒否する) ので、
       # web/ へ移り、渡されたパスから web/ を外して整形する。
+      # 先に依存を lockfile と揃える。pnpm install を並行して走らせないよう、ファイルを分けた並列実行をしない (require_serial)。
       - id: format-web
         name: Format web sources with biome
         language: system
-        entry: mise exec -- bash -c 'cd web && exec node_modules/.bin/biome check --write --linter-enabled=false --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
+        entry: mise exec -- bash -c 'mise run install-web && cd web && exec node_modules/.bin/biome check --write --linter-enabled=false --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
         files: ^web/
+        require_serial: true
         stages: [pre-commit]
       # web の型は API の OpenAPI から生成するので、API の Python の変更でも実行する。
       - id: lint-web

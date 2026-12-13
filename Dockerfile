@@ -3,7 +3,7 @@
 # node の版は mise.toml の node と揃える (mise run check-docker-pins が検査する)。
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 
-# web/pnpm-lock.yaml は pnpm 自体を検証しないので、配布物を sha256 で固定する。版は mise.toml の pnpm と揃える。
+# web/pnpm-lock.yaml は pnpm 自体を検証しないので、配布物を sha256 で固定する。版は mise.toml の pnpm と揃える (mise run check-docker-pins が検査する)。
 # ADD は arch ごとに URL と sha256 が違うので両方を置き、ビルドする arch の方を PATH に足す
 # (arch で選んだ stage から COPY する形は、hadolint が FROM・COPY --from の変数を検査できず失敗する)。
 # pnpm の配布物は、実行ファイルと、同じディレクトリに置く dist/ からなるので、ディレクトリごと置く。
