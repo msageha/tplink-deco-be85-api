@@ -166,7 +166,10 @@ function InternetStatus({
   host: string;
   allDecosOnline: boolean;
 }) {
-  const status = summary.internet_online ? (allDecosOnline ? "ok" : "warn") : "error";
+  let status: keyof typeof STATUS_VIEWS = "error";
+  if (summary.internet_online) {
+    status = allDecosOnline ? "ok" : "warn";
+  }
   const view = STATUS_VIEWS[status];
   return (
     <section aria-label="インターネット" className={`card space-y-3 ${view.card}`}>
@@ -203,7 +206,7 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <RefreshStatus autoRefresh onRefresh={reload} states={[state]} />
+        <RefreshStatus autoRefresh={true} onRefresh={reload} states={[state]} />
       </div>
       <LoadView onRetry={reload} state={state}>
         {({ health, summary }) => {

@@ -17,7 +17,7 @@ mise install  # ツールをインストールし、uv sync・pnpm install と g
 
 `mise install` を実行すると `[hooks] postinstall` により `uv sync --locked --project api` (依存関係を `api/.venv` に入れる)、
 `pnpm --dir web install --frozen-lockfile` (web UI の依存を `web/node_modules` に入れる) と
-`prek install` (`.git/hooks/pre-commit`・`.git/hooks/pre-push`・`.git/hooks/commit-msg` の登録) が自動実行されます。
+`prek install` (`.git/hooks/pre-commit`・`.git/hooks/pre-push`・`.git/hooks/commit-msg`・`.git/hooks/pre-merge-commit` の登録) が自動実行されます。
 `.pre-commit-config.yaml` の hook 構成が変わったあとの既存 clone では `mise exec -- prek install` を再実行してください。
 
 以前 `uv run pre-commit install` で hook を登録していた clone では、`mise exec -- prek install --force` で
@@ -122,7 +122,7 @@ mise run dev-web     # astro dev (http://127.0.0.1:4321/static/)。/api と /ope
 ```bash
 mise run build-image   # docker build -t deco-be85-api:latest .
 mise run check-image   # build し、ダミーの設定・read-only で起動して /api/health と web UI が応答するのを確かめる (CI の image job と同じ)
-mise run run-image     # PASSWORD と TPLINK_EMAIL を fnox で復号し、環境変数を渡して docker run する
+mise run run-image     # build し、PASSWORD と TPLINK_EMAIL を fnox で復号し、環境変数を渡して docker run する
 ```
 
 ランナーは shell やパッケージマネージャを持たない distroless (`gcr.io/distroless/cc-debian13:nonroot`) です。
@@ -365,7 +365,7 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 
 Python は 3.14 以上で、使う minor version は `api/.python-version` で固定しています。uv は手元・CI・Docker イメージの build の
 どれでもこのファイルから Python を選びます。Python のツールチェーンは uv (依存関係と Python 本体)、ruff (lint + formatter)、
-ty と pyright (型チェック)、import-linter (層の依存の検査)、pytest で、ruff・ty・pyright は strict に設定しています。
+ty (型チェック)、import-linter (層の依存の検査)、pytest で、ruff・ty は strict に設定しています (ty は全規則を error)。
 Python の依存は、`api/pyproject.toml` の `[[tool.uv.index]]` で宣言した `https://pypi.flatt.tech/simple/` から取得します。
 この宣言は `UV_INDEX_URL` やユーザー設定の index より優先されるので、`uv.lock` の取得元は環境によらず同じになります。
 ただし `UV_DEFAULT_INDEX` はこの宣言より優先されるので、設定すると `uv.lock` と食い違います。
@@ -380,7 +380,7 @@ web UI (`web/`) は Astro・React・Tailwind CSS で書き、依存は pnpm (`we
 
 ```bash
 mise run format                          # import の並べ替え + ruff format
-mise run lint                            # ruff check + ruff format --check + lint-imports + ty check + pyright
+mise run lint                            # ruff check + ruff format --check + lint-imports + ty check
 mise run format-web                      # web/ の biome による整形
 mise run lint-web                        # web/ の astro check + biome check
 mise run test                            # coverage run -m pytest (並列) + report (オフライン。実機には触れません)
@@ -397,24 +397,23 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   `web/` の変更では、commit 時に `format-web` hook が commit するファイルを biome で整形し、`lint-web` hook が `mise run lint-web` を実行します
   (web の型は API の OpenAPI から作るので、`api/src/` の変更でも `lint-web` を実行します)。
   ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `api/uv.lock` に一元化しています。
-  pyright は npm で配布されるので、`mise.toml` に node と合わせて pin しています。
-  main への commit は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
+  main への commit と、競合の無い merge commit (pre-merge-commit) は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
   検証用の `mise run pre-commit` では実行しません (main を checkout したままでも検証できるようにするため)。
 - [import-linter](https://import-linter.readthedocs.io/): `api/pyproject.toml` の `[tool.importlinter]` の契約で、
-  `deco` が `api`・`main`・`settings` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
-  (fastapi・Crypto・requests) を直接 import できるモジュールを検査します (`mise run lint` の中で実行)。
+  `deco` が `api`・`main`・`settings` に、`api` が `main` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
+  (fastapi・Crypto・requests) を直接 import できるモジュールと、`api`・`deco` が pydantic_settings を import しないことを検査します (`mise run lint` の中で実行)。
   `api/src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
 - [dprint](https://dprint.dev/): json / markdown / toml / yaml / Dockerfile のフォーマッタ (`dprint-fmt` hook)。
-  plugin の WASM URL は `dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `.mise/locks/` は対象外。
-- [actionlint](https://github.com/rhysd/actionlint): workflow の静的検査 (`actionlint` hook)。
-  `run:` スクリプトの検査に [shellcheck](https://github.com/koalaman/shellcheck) を使います。actionlint は PATH に
-  shellcheck が無いとその検査を黙って省くため、ローカルと CI で結果が変わらないように mise で pin しています。
+  plugin の WASM URL は `dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `pnpm-lock.yaml` は対象外。
+- [jactionlint](https://github.com/jdx/jactionlint): workflow の静的検査 (`jactionlint` hook)。全規則を有効にする
+  `pedantic` profile で、warn・info の所見も失敗にし、ignore コメントと設定ファイルによる除外を効かせません。
+  `run:` スクリプトの検査に [shellcheck](https://github.com/koalaman/shellcheck) を使い、ローカルと CI で結果が変わらないように mise で pin しています。
 - [hadolint](https://github.com/hadolint/hadolint): `Dockerfile` の静的検査 (`hadolint` hook)。`.hadolint.yaml` で
   style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / ghcr.io / gcr.io に限り、
   OCI label (`org.opencontainers.image.source` / `licenses`) を必須にしています。Dockerfile 内の
   `# hadolint ignore=` は無効にしているので、除外が要るときは `.hadolint.yaml` の `ignored` に書きます。
 - [typos](https://github.com/crate-ci/typos): 英単語の typo 検査 (`typos` hook)。`typos.toml` で綴りを米国英語に
-  統一し、生成物の `uv.lock` / `mise.lock` / `.mise/locks/` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
+  統一し、生成物の `uv.lock` / `mise.lock` / `pnpm-lock.yaml` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
   で単語ごとに、外部ツールの option 名のように綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごとに除外します。`[files] extend-exclude` でファイルごと外すのは、生成物のように中身を直せないファイルだけです。
 - [zizmor](https://docs.zizmor.sh/): workflow と `.pre-commit-config.yaml` のセキュリティ監査。`zizmor` hook と
   `mise run zizmor` が同じ設定で実行し、false positive になりうるものを含む全 finding と、解析できない入力を
@@ -423,7 +422,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   成功するため、CI の `prek` job は prek の前に token を渡した専用 step で実行します。ローカルで CI と同じ範囲を
   監査するには、`gh` にログインした状態で `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise run zizmor` を実行します。
   出力に `running in offline mode` の warning が出たら token が渡っておらず、online audit は走っていません。
-  誤検知は該当行の `# zizmor: ignore[<audit 名>]` コメントで除外します。
+  ignore コメントと設定ファイルによる除外を効かせないので (`--no-ignores --no-config`)、指摘は workflow を直して解消します。
 - [gitleaks](https://github.com/gitleaks/gitleaks): シークレットスキャン。pre-commit hook (`gitleaks` hook) が
   staged 差分を、CI の `gitleaks` job がコミット履歴全体を対象にします。
 - [commitlint](https://commitlint.js.org/): commit message を
@@ -438,32 +437,28 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 ### mise.toml / mise.lock を手で変更するとき
 
 `mise.toml` の `[tools]` を手で変更したら `mise lock` を実行して `mise.lock` を追従させ、両方を同じ commit に
-含めます。npm: backend のツール (pyright) は、`mise.lock` が依存の lock を `.mise/locks/` の下のファイル (sidecar) で
-参照するので、`.mise/locks/` の差分も同じ commit に含めます (参照先は `mise lock --sidecars` で確認できます)。CI の mise-action は `mise.lock` があると `mise install --locked` でインストールするため、`mise.lock` が
-古いままだと CI の各 job で失敗します。
+含めます。CI の mise-action は `mise.lock` があると `mise install --locked` でインストールするため、`mise.lock` が
+古いままだと、全ツールを入れる CI の `prek` job で失敗します (`verify`・`gitleaks` job は自分が使うツールだけを入れます)。
 
 ### 依存関係の更新 (Renovate)
 
 `renovate.json` で以下を Renovate に任せています。
 
 - `api/pyproject.toml` の依存バージョンと `api/uv.lock` の更新、`api/uv.lock` の週次再解決 (`lockFileMaintenance`)。
-- `mise.toml` のバージョン bump と、それに伴う `mise.lock` と `.mise/locks/` (pyright の依存の lock) の更新 (同じ PR で行われる)、
-  `mise.lock` の週次再解決 (`lockFileMaintenance`)。
-  `.mise/locks/` の `package.json` は mise lock の生成物なので、npm manager の対象から外しています
-  (npm manager が別に更新すると、`mise.toml` の pin や `aube-lock.yaml` とずれるため)。
+- `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
+  なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
 - `web/package.json` の依存と `web/pnpm-lock.yaml` の更新。
 - `.pre-commit-config.yaml` の hook `rev` と、`language: node` の hook の `additional_dependencies`。
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する)。
 - `dprint.json` の plugin URL と checksum、`Dockerfile` が取得する pnpm の配布物の URL と checksum (`customManagers`)。
-  `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージは Dockerfile manager が別に更新するので、
-  両方の版が揃っているかを更新 PR で確かめます。
+  `mise.toml` の pnpm と node の版は mise manager が、`Dockerfile` の node のイメージと pnpm は Dockerfile manager と
+  `customManagers` が更新します。major 以外は他の依存と同じ PR、major は node・pnpm だけの 1 つの PR に、同じ回に候補になったものをまとめます (公開日時は別々に判定されるので、片方だけが先に上がることがあります)。
 - `Dockerfile` のベースイメージ。uv は tag (uv の版) と digest、distroless は `nonroot` tag の digest を更新します。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
   - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GHCR・GCR のこの 2 つは `minimumReleaseAge` を
     判定できません。公開日時が無い更新は 7 日の猶予期間を置かずに出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
-  - uv の minor / patch は他の依存と同じ PR で自動マージされます。tag を変えない digest の更新 (distroless の OS パッケージの修正等) は
-    別の PR になり、人手で merge します。
+  - tag を変えない digest の更新 (distroless の OS パッケージの修正等) も、他の依存と同じ PR で自動マージされます。
 
 次は Renovate の対象外で、手で書き換えます。
 
@@ -471,9 +466,10 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られます。major 以外の更新は、ベースイメージの digest を除いて 1 つの PR に
-集約します。このうち minor / patch は `minimumReleaseAge` (7 日) 経過後 (ベースイメージは猶予期間なし)、required checks の成功を
-条件に GitHub の auto-merge で自動マージします (リポジトリの `allow_auto_merge` が必要)。major は個別 PR で人手レビューします。
+更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、major の PR への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く)。major 以外の更新 (ベースイメージ・node・pnpm を含む) は 1 つの PR に
+集約し、`minimumReleaseAge` (7 日) 経過後 (公開日時を取れない GHCR・GCR のベースイメージは猶予期間なし)、Renovate が全 status check の成功を確かめて自動マージします
+(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
+この時間帯の外でも更新・merge します。major は個別 PR で人手レビューします。
 
 ### CI
 
@@ -496,7 +492,7 @@ workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョン
 ファイルとして管理できないリポジトリ設定です。public リポジトリなので ruleset と secret scanning が使えます。
 main には現在 classic branch protection (PR 必須・required checks・linear history・conversation resolution) が
 設定されています。CI の job を足したり名前を変えたりしたら、required checks を `ci.yaml` の job 名 (`prek` / `gitleaks` / `verify` /
-`image (amd64)` / `image (arm64)`) に追従させます。足した job は登録するまで必須にならず、失敗しても Renovate の自動マージが通ります。
+`image (amd64)` / `image (arm64)`) に追従させます。足した job は登録するまで必須になりません (Renovate の自動マージは、登録の有無によらず全 status check の成功を確かめます)。
 登録は、その job を足した PR で check が成功したのを見てから、その PR を merge する前に行います (GitHub は、直近 7 日にリポジトリで成功した check を
 required checks の条件にする)。名前を変えたときは旧名の check が報告されなくなり、merge が BLOCKED のままになります。
 ruleset へ移行する場合は、二重に評価されないよう先に classic branch protection を外します。
@@ -519,7 +515,7 @@ gh api -X PATCH "repos/$REPO/branches/main/protection/required_status_checks" --
 JSON
 
 # merge 方式: squash のみ / squash タイトルは COMMIT_OR_PR_TITLE /
-# merge 後にブランチ自動削除 (Renovate の auto-merge に allow_auto_merge が必要) / wiki off
+# merge 後にブランチ自動削除 / GitHub の auto-merge は使わない (Renovate が自分で merge する) / wiki off
 gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 {
   "allow_merge_commit": false,
@@ -528,7 +524,7 @@ gh api -X PATCH "repos/$REPO" --input - <<'JSON'
   "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
   "squash_merge_commit_message": "COMMIT_MESSAGES",
   "delete_branch_on_merge": true,
-  "allow_auto_merge": true,
+  "allow_auto_merge": false,
   "has_wiki": false
 }
 JSON
@@ -580,15 +576,6 @@ gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 }
 JSON
 ```
-
-### template との同期
-
-共通ファイル (workflow・hook 設定・Renovate 設定・dprint 設定等) は
-[dope-corp/template](https://github.com/dope-corp/template) から取り込んでいます。`mise run template-diff` で
-template の main と比較して unified diff を表示します。差分にはこのリポジトリ固有の変更 (Python 向け hook・
-`verify` job・issue form の `labels:` 等) も混ざるので、取り込むものは手で選んでください。
-template の `claude.yaml` / `claude-sweep.yaml` (GitHub 上で Claude Code を動かす workflow) は、
-このリポジトリでは使わないため取り込んでいません。
 
 ## 仕組み
 
@@ -710,7 +697,7 @@ virtual プロジェクト (ビルドなし) で、Python の mise task は `api
 
 ```
 api/
-  pyproject.toml     依存とツール (ruff・ty・pyright・import-linter・pytest・coverage) の設定
+  pyproject.toml     依存とツール (ruff・ty・import-linter・pytest・coverage) の設定
   uv.lock
   src/
     deco/            Deco ローカル API クライアント (FastAPI 非依存・単体利用可)
@@ -805,13 +792,13 @@ Deco の公開されていないローカル API をリバースエンジニア�
 
 - **Usage:** `build-image`
 
-Build the Docker image deco-be85-api:latest
+Docker イメージ deco-be85-api:latest を build する
 
 ## `build-web`
 
 - **Usage:** `build-web`
 
-Build the web UI into api/src/api/static, which the API serves at /static/
+web UI をビルドし、API が /static/ で配信する api/src/api/static に置く
 
 ## `check-image`
 
@@ -819,19 +806,19 @@ Build the web UI into api/src/api/static, which the API serves at /static/
 
 - **Usage:** `check-image`
 
-Build the Docker image and check that it serves /api/health and the web UI with a read-only root filesystem and no capabilities
+Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない
 
 ## `clean`
 
 - **Usage:** `clean`
 
-Remove caches and coverage artifacts
+キャッシュと coverage の生成物を削除する
 
 ## `dev`
 
 - **Usage:** `dev`
 
-Run the API server with auto-reload on http://127.0.0.1:8000
+API の開発サーバーを http://127.0.0.1:8000 で起動する。ソースを変えると自動で再起動する。PASSWORD・TPLINK_EMAIL は fnox.toml から復号して渡す
 
 ## `dev-web`
 
@@ -839,31 +826,31 @@ Run the API server with auto-reload on http://127.0.0.1:8000
 
 - **Usage:** `dev-web`
 
-Run the web UI dev server on http://127.0.0.1:4321/static/ with /api proxied to mise run dev
+web UI の開発サーバーを http://127.0.0.1:4321/static/ で起動する。/api への要求は mise run dev のサーバーへ送る
 
 ## `docs`
 
 - **Usage:** `docs`
 
-Sync the task list embedded in README.md with mise.toml
+README.md のタスク一覧を、mise.toml のタスクの定義から生成し直す。mise.toml か README.md を commit するときは hook が自動で実行する
 
 ## `format`
 
 - **Usage:** `format`
 
-Format python sources with ruff and sort imports
+API の Python のファイルを整形し、import を並べ替える
 
 ## `format-web`
 
 - **Usage:** `format-web`
 
-Format the web UI sources with biome and sort imports and CSS properties
+web UI のファイルを整形し、import と CSS のプロパティを並べ替える
 
 ## `lint`
 
 - **Usage:** `lint`
 
-Check lint and formatting (ruff), layer dependencies (import-linter) and types (ty / pyright)
+API の Python の lint と整形 (ruff)、モジュール間の依存の向き (import-linter)、型 (ty) を検査する
 
 ## `lint-web`
 
@@ -871,42 +858,38 @@ Check lint and formatting (ruff), layer dependencies (import-linter) and types (
 
 - **Usage:** `lint-web`
 
-Type-check, lint and check formatting of the web UI (astro check / biome)
+web UI の型 (astro check)、lint と整形 (biome) を検査する
 
 ## `openapi-types`
 
 - **Usage:** `openapi-types`
 
-Generate the TypeScript types of the API (web/src/lib/schema.d.ts) from its OpenAPI schema
+API の OpenAPI から、web UI の TypeScript の型 (web/src/lib/schema.d.ts) を生成する。lint-web が先に実行する
 
 ## `pre-commit`
 
 - **Usage:** `pre-commit`
 
-Run the pre-commit stage hooks on all tracked files with prek (same as the CI prek job)
+commit 時の hook を、no-commit-to-branch を除いて git が追跡する全ファイルに実行する (CI の prek job の Run prek step と同じ検査)。整形する hook はファイルを書き換える
 
 ## `run-image`
 
+- Depends: build-image
+
 - **Usage:** `run-image`
 
-Run the Docker image on port 8000 with PASSWORD and TPLINK_EMAIL from fnox and the other settings from the environment
-
-## `template-diff`
-
-- **Usage:** `template-diff`
-
-Diff shared files against dope-corp/template main
+Docker イメージを build し、root filesystem を read-only にして capability をすべて外した状態で port 8000 で起動する。PASSWORD・TPLINK_EMAIL は fnox.toml から復号し、ほかの設定は環境変数をそのまま渡す
 
 ## `test`
 
 - **Usage:** `test`
 
-Run pytest under coverage and print the report
+API のテストを並列に実行し、coverage を表示する。実機には接続しない
 
 ## `zizmor`
 
 - **Usage:** `zizmor`
 
-Audit GitHub Actions workflows and .pre-commit-config.yaml with zizmor (online audits need ZIZMOR_GITHUB_TOKEN)
+GitHub Actions の workflow と .pre-commit-config.yaml を zizmor で監査する。online audit には ZIZMOR_GITHUB_TOKEN が要る
 <!-- /mise-tasks -->
 <!-- dprint-ignore-end -->

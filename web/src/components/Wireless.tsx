@@ -239,7 +239,7 @@ function NetworkSettings({
               id={`${idPrefix}-ssid`}
               name="ssid"
               ref={ssidInput}
-              required
+              required={true}
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -286,7 +286,7 @@ export function Wireless() {
         <p className="muted text-sm">
           設定を変えると、その Wi-Fi につないでいる機器は一時的に切れます。
         </p>
-        <RefreshStatus autoRefresh onRefresh={reload} states={[state]} />
+        <RefreshStatus autoRefresh={true} onRefresh={reload} states={[state]} />
       </div>
       <WriteResultMessage result={result} />
       <LoadView onRetry={reload} state={state}>

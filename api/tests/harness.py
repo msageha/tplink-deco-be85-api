@@ -596,7 +596,7 @@ def _wait_until_started(process: subprocess.Popen[bytes], *, log_path: Path) -> 
     while time.monotonic() < deadline:
         output = log_path.read_text(encoding="utf-8")
         if match := _STARTED_RE.search(output):
-            return match.group(1)
+            return str(match.group(1))
         if process.poll() is not None:
             raise RuntimeError(f"API server exited during startup:\n{output}")
         time.sleep(0.05)

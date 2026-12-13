@@ -14,7 +14,7 @@ from secrets import randbelow, token_bytes
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
 from Crypto.PublicKey import ECC
-from Crypto.PublicKey.ECC import EccPoint  # pyright: ignore[reportPrivateImportUsage]
+from Crypto.PublicKey.ECC import EccPoint
 
 _CURVE = "p256"
 _G = ECC.construct(curve=_CURVE, d=1).pointQ

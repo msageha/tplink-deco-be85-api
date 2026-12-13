@@ -125,6 +125,19 @@ class TmpCredentials(NamedTuple):
     password: str
 
 
+def _pbkdf2_iterations(value: Any) -> int:
+    """
+    pake_register の iterations を、PBKDF2 に使える回数として読む。
+
+    Raises:
+        TypeError, ValueError, OverflowError: 整数にできない、または範囲外。
+    """
+    iterations = int(value)
+    if not 1 <= iterations <= _MAX_PBKDF2_ITERATIONS:
+        raise ValueError(f"iterations out of range: {iterations}")
+    return iterations
+
+
 class TmpClient:
     """1 台の Deco に対する TMP のセッションを保持する同期クライアント。並行利用はできない。"""
 
@@ -143,7 +156,7 @@ class TmpClient:
             ValueError: url にホストが無い。
         """
         hostname = urlsplit(url).hostname
-        if not hostname:
+        if hostname is None or not hostname:
             raise ValueError(f"Deco URL has no host: {url!r}")
         self.host = hostname
         self._port = port
@@ -270,9 +283,7 @@ class TmpClient:
             }
         )
         try:
-            iterations = int(register["iterations"])
-            if not 1 <= iterations <= _MAX_PBKDF2_ITERATIONS:
-                raise ValueError(f"iterations out of range: {iterations}")
+            iterations = _pbkdf2_iterations(register["iterations"])
             prover = Spake2pProver(
                 RegisterResult(
                     dev_random=b64decode(register["dev_random"], validate=True),
@@ -512,7 +523,7 @@ class TmpClient:
             raise DecoError(
                 f"Unexpected TMP response type {ptype} for opcode {opcode:#06x}"
             )
-        return payload[_BUSINESS_HEADER.size :], body_crc, total, offset
+        return payload[_BUSINESS_HEADER.size :], int(body_crc), int(total), int(offset)
 
     def _receive_response(self, *, opcode: int, txid: int) -> bytes:
         """要求 (opcode・txid) への応答を、分割されていれば PULL で続きを取ってつないで返す。"""

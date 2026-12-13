@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!dist", "!.astro", "!openapi.json", "!pnpm-lock.yaml", "!src/lib/schema.d.ts"]
+    "includes": ["**", "!dist", "!.astro", "!pnpm-lock.yaml", "!src/lib/schema.d.ts"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -36,7 +36,8 @@
       },
       "complexity": {
         "preset": "all",
-        // tsconfig の strictest (noPropertyAccessFromIndexSignature) は、index signature のプロパティを [] で読ませる。
+        // tsconfig (astro の strictest) の noPropertyAccessFromIndexSignature は、index signature の型の項目を ["key"] で読ませる。
+        // このルールは逆に .key を求めるので、型検査に合わせて外す。
         "useLiteralKeys": "off",
         // JSX で画面を組み立てる関数は長くなる。行数で機械的に分割すると、画面の構造を追いにくくなる。
         "noExcessiveLinesPerFunction": "off"
@@ -44,9 +45,7 @@
       "correctness": {
         "preset": "all",
         // import は Vite と TypeScript が拡張子なしで解決する。
-        "useImportExtensions": "off",
-        // react の型定義の `Fragment` を、存在しない export と誤検知する。存在しない import は astro check が検出する。
-        "noUnresolvedImports": "off"
+        "useImportExtensions": "off"
       },
       "performance": {
         "preset": "all",
@@ -55,34 +54,40 @@
       },
       "security": {
         "preset": "all",
-        // 日本語の説明文をエントロピーの高い文字列として誤検知する。シークレットの検出は gitleaks が受け持つ。
+        // 日本語の文言をエントロピーの高い文字列として誤検知する。secret の検出は gitleaks が受け持つ。
         "noSecrets": "off"
       },
       "style": {
         "preset": "all",
         // JSX の条件付きの描画に三項演算子は欠かせない。
         "noTernary": "off",
-        "noNestedTernary": "off",
         // 多言語化のためのルール。画面の文言は日本語だけ。
         "noJsxLiterals": "off",
-        // 真を表す JSX の属性に `={true}` を求める。値を省く React の慣習と逆になる。
-        "noImplicitBoolean": "off",
-        // union 型の switch に default 節を足すと、case の漏れを TypeScript が検出できなくなる。
-        "useDefaultSwitchClause": "off",
-        // API の JSON の項目名 (cpu_usage など) は snake_case なので、オブジェクトと型のプロパティ名は対象から外す。
+        // API の JSON の項目名は snake_case なので、オブジェクトと型のプロパティ名は対象から外す。
         "useNamingConvention": {
           "level": "on",
           "options": {
             "conventions": [
-              { "selector": { "kind": "objectLiteralProperty" }, "match": ".*" },
-              { "selector": { "kind": "typeProperty" }, "match": ".*" }
+              {
+                "selector": {
+                  "kind": "objectLiteralProperty"
+                },
+                "match": ".*"
+              },
+              {
+                "selector": {
+                  "kind": "typeProperty"
+                },
+                "match": ".*"
+              }
             ]
           }
         },
         // ブラウザでだけ動くコードなので、`window` のまま書く。
-        "useGlobalThis": "off",
-        // 分割代入を一律に求め、読みやすさが上がらない箇所にも適用される。
-        "useDestructuring": "off"
+        "useGlobalThis": "off"
+      },
+      "suspicious": {
+        "preset": "all"
       }
     }
   },
@@ -110,7 +115,20 @@
   "assist": {
     "actions": {
       "source": {
-        "organizeImports": "on",
+        "organizeImports": {
+          "level": "on",
+          "options": {
+            "groups": [
+              ":NODE:",
+              ":BLANK_LINE:",
+              [":PACKAGE:", ":PACKAGE_WITH_PROTOCOL:"],
+              ":BLANK_LINE:",
+              ":ALIAS:",
+              ":BLANK_LINE:",
+              ":PATH:"
+            ]
+          }
+        },
         "useSortedProperties": "on"
       }
     }
@@ -123,10 +141,12 @@
         "rules": {
           "correctness": {
             "noUnusedImports": "off",
-            "noUnusedVariables": "off"
+            "noUnusedVariables": "off",
+            // .astro のコンポーネントの default export を解釈せず、存在しない export と誤検知する。存在しない import は astro check が検出する。
+            "noUnresolvedImports": "off"
           },
           "style": {
-            // Astro の慣習の PascalCase のコンポーネント名と、URL になる kebab-case のページ名を許す。
+            // Astro のコンポーネントは default export なので、ファイル名を export 名と照合できない。Astro の慣習の PascalCase のコンポーネント名と、URL になる kebab-case のページ名を許す。
             "useFilenamingConvention": {
               "level": "on",
               "options": {

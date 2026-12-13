@@ -116,7 +116,8 @@ def _decrypt_envelope(
         json.loads(cipher.decrypt(data)) if isinstance(data, str) and data else envelope
     )
     if not isinstance(decoded, dict):
-        raise ValueError("Deco envelope is not a JSON object")
+        # 外部から受け取った値の形の不正で、呼び出し元は応答の不正を ValueError として扱う。
+        raise ValueError("Deco envelope is not a JSON object")  # noqa: TRY004
     return _json_safe(cast("dict[str, Any]", decoded))
 
 
@@ -229,7 +230,7 @@ class DecoClient:
             # パスワード不一致は error_code -5002 と failureCount / attemptsAllowed で返る。
             raise DecoAuthError(f"Login failed (check PASSWORD): {envelope}")
         sysauth = resp.cookies.get("sysauth")
-        if not sysauth:
+        if sysauth is None or not sysauth:
             raise DecoAuthError("Login succeeded but no sysauth cookie was returned")
         self._cipher, self._stok, self._sysauth = cipher, stok, sysauth
         return cipher

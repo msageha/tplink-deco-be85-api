@@ -132,7 +132,7 @@ export function Clients() {
         </label>
         <div className="ml-auto">
           <RefreshStatus
-            autoRefresh
+            autoRefresh={true}
             onRefresh={() => {
               clients.reload();
               blocked.reload();

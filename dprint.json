@@ -4,7 +4,6 @@
     "**/*-lock.json",
     "**/pnpm-lock.yaml",
     "mise.lock",
-    ".mise/locks/**",
     "uv.lock"
   ],
   "plugins": [

@@ -25,11 +25,13 @@
     font-feature-settings: "palt";
   }
 
-  /* 見出しの最後の 1〜2 文字だけが次の行に送られないよう、行の長さをそろえて折り返す */
-  h1,
-  h2,
-  .heading {
-    text-wrap: balance;
+  /* 見出しの最後の 1〜2 文字だけが次の行に送られないよう、行の長さをそろえて折り返す (対応していないブラウザでは通常の折り返し) */
+  @supports (text-wrap: balance) {
+    h1,
+    h2,
+    .heading {
+      text-wrap: balance;
+    }
   }
 
   :focus-visible {

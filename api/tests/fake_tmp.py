@@ -280,7 +280,7 @@ class _Session:
                 raise _ProtocolError("bad business header")
             if body_crc != (zlib.crc32(body) if body else 0):
                 raise _ProtocolError("bad business CRC")
-            return opcode, ptype, txid, offset, body
+            return int(opcode), int(ptype), int(txid), int(offset), body
 
     def serve(self) -> None:
         while True:

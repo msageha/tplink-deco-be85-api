@@ -37,5 +37,8 @@ export function LoadView<T>({ state, onRetry, children }: LoadViewProps<T>) {
       );
     case "ok":
       return children(state.data);
+    default:
+      // status の追加で case が漏れたら、型検査で失敗させる。
+      return state satisfies never;
   }
 }

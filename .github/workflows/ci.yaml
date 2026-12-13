@@ -14,11 +14,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 # job の name がそのまま required status check の名前になる (README「GitHub リポジトリ設定」参照)。
+# runner は ubuntu-latest のような alias にしない。GitHub が alias の指す image を移すと、このリポジトリの変更なしに壊れうる。
 jobs:
   prek:
     name: prek
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -39,13 +44,13 @@ jobs:
         env:
           ZIZMOR_GITHUB_TOKEN: ${{ github.token }}
 
-      # lint hook (mise run lint) は uv run --locked で動くため、uv.lock と pyproject.toml の不整合もここで失敗する
+      # lint hook (mise run lint) は uv run --locked で動くため、api/uv.lock と api/pyproject.toml の不整合もここで失敗する
       - name: Run prek
         run: mise run pre-commit
 
   gitleaks:
     name: gitleaks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -55,27 +60,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # この job が使う gitleaks だけを入れる。postinstall の hook (uv sync・pnpm install・git hooks の登録) は
+      # 入れていないツールを使うので走らせない。
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: gitleaks
+        env:
+          MISE_NO_HOOKS: "1"
 
       - name: Run gitleaks
-        run: mise exec -- gitleaks git --redact -v .
+        run: mise exec gitleaks -- gitleaks git --redact -v .
 
   verify:
     name: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # テストが使うのは uv (と api/uv.lock の依存) だけなので、ほかのツールは入れない。
+      # postinstall の hook (uv sync・pnpm install・git hooks の登録) は入れていないツールを使うので走らせない。
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: uv
+        env:
+          MISE_NO_HOOKS: "1"
 
       - name: Run tests
-        run: mise run test
+        run: mise run --skip-tools test
 
   # ランナーの distroless には shell が無く、builder から写した Python と venv は base や uv の更新で壊れうるので、
   # 両 arch で実際に build して起動を確かめる。
@@ -98,7 +115,7 @@ jobs:
           persist-credentials: false
 
       # check-image が使うのは runner の docker と curl だけなので、mise 本体だけを入れ、ツールの導入・キャッシュの
-      # 復元・postinstall の hook (uv sync・git hooks の登録) を省く。
+      # 復元・postinstall の hook (uv sync・pnpm install・git hooks の登録) を省く。
       - name: Install mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
