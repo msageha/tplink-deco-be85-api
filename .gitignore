@@ -42,8 +42,29 @@
 !/api/src/**
 !/api/tests/
 !/api/tests/**
+# web/ のビルド結果 (mise run build-web が置く) は追跡しない。置き場所のディレクトリだけを .gitkeep で残す。
+/api/src/api/static/*
+!/api/src/api/static/.gitkeep
 
-# `!/api/src/**` `!/api/tests/**` で広く許可した配下にも secret・生成物・editor artifact は入れない
+# node_modules・dist・.astro と、生成する型 (mise run openapi-types) は追跡しない。
+!/web/
+!/web/package.json
+!/web/pnpm-lock.yaml
+!/web/pnpm-workspace.yaml
+!/web/astro.config.mjs
+!/web/tsconfig.json
+!/web/biome.jsonc
+!/web/public/
+!/web/public/favicon.svg
+!/web/src/
+!/web/src/**/
+!/web/src/**/*.ts
+!/web/src/**/*.tsx
+!/web/src/**/*.astro
+!/web/src/**/*.css
+/web/src/lib/schema.d.ts
+
+# `!/api/src/**` `!/api/tests/**` などで広く許可した配下にも secret・生成物・editor artifact は入れない
 # (ホワイトリスト化前の .gitignore と同じパターン)
 .DS_Store
 Thumbs.db

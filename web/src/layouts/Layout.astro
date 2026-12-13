@@ -1,0 +1,105 @@
+---
+import NavIcon from "@/components/NavIcon.astro";
+import "@/styles/global.css";
+
+interface Props {
+  title: string;
+  /** このページで何ができるかの 1 行の説明 */
+  description: string;
+  /** 誤った操作でネットワークが使えなくなりうるページの注意書き */
+  caution?: string;
+}
+
+const { title, description, caution } = Astro.props;
+
+const pages = [
+  { path: "", label: "ホーム", icon: "dashboard" },
+  { path: "clients/", label: "機器", icon: "clients" },
+  { path: "wireless/", label: "Wi-Fi", icon: "wireless" },
+  { path: "system/", label: "メンテナンス", icon: "system" },
+  { path: "operations/", label: "上級者向け", icon: "operations" },
+] as const;
+const base = `${import.meta.env.BASE_URL.replace(/\/$/u, "")}/`;
+const current = Astro.url.pathname;
+const links = pages.map((page) => ({ ...page, href: `${base}${page.path}` }));
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover: ノッチやホームバーのある端末でも画面の端まで使い、safe-area の分は余白で空ける -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f1f5f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <title>{title} | Deco BE85</title>
+  </head>
+  <body class="min-h-dvh">
+    <a
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 dark:focus:bg-slate-900"
+      href="#main">本文へ移動</a
+    >
+    <header
+      class="sticky top-0 z-30 border-slate-200 border-b bg-white/85 pt-[env(safe-area-inset-top)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/85"
+    >
+      <div class="mx-auto flex h-14 max-w-6xl items-center gap-6 px-safe">
+        <a class="flex min-h-11 items-center gap-2 font-semibold" href={base}>
+          <img alt="" class="h-7 w-7" height="28" src={`${base}favicon.svg`} width="28" />
+          Deco BE85
+        </a>
+        <nav aria-label="ページ" class="hidden sm:block">
+          <ul class="flex gap-1 text-sm">
+            {
+              links.map(({ href, label }) => (
+                <li>
+                  <a
+                    aria-current={current === href ? "page" : undefined}
+                    class="flex min-h-11 items-center rounded-lg px-3 text-slate-600 pointer-fine:min-h-9 hover:bg-slate-100 hover:text-slate-900 aria-[current=page]:bg-sky-50 aria-[current=page]:font-semibold aria-[current=page]:text-sky-800 dark:text-slate-300 dark:aria-[current=page]:bg-sky-950 dark:aria-[current=page]:text-sky-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                    href={href}
+                  >
+                    {label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+      </div>
+    </header>
+    <main class="mx-auto max-w-6xl px-safe pt-5 pb-28 sm:pb-10" id="main">
+      <h1 class="font-bold text-2xl">{title}</h1>
+      <p class="muted mt-1 mb-4">{description}</p>
+      {
+        caution === undefined ? null : (
+          <p class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            ⚠ {caution}
+          </p>
+        )
+      }
+      <slot />
+    </main>
+    <!-- スマホでは、親指の届く画面下部にページの切り替えを置く -->
+    <nav
+      aria-label="ページ"
+      class="fixed inset-x-0 bottom-0 z-30 border-slate-200 border-t bg-white/95 px-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden dark:border-slate-800 dark:bg-slate-900/95"
+    >
+      <ul class="grid grid-cols-5">
+        {
+          links.map(({ href, label, icon }) => (
+            <li>
+              <a
+                aria-current={current === href ? "page" : undefined}
+                class="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[13px] tracking-tight text-slate-500 aria-[current=page]:font-semibold aria-[current=page]:text-sky-700 dark:text-slate-400 dark:aria-[current=page]:text-sky-400"
+                href={href}
+              >
+                <NavIcon name={icon} />
+                {label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </body>
+</html>

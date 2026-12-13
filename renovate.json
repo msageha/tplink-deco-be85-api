@@ -59,6 +59,18 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Dockerfile の ADD が取る pnpm の release asset の、URL のバージョンと sha256 を更新する (tag は v prefix 付きなので currentValue に含めて照合する)。mise.toml の pnpm は mise manager が更新する",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64})\\s*\\\\\\s*https://github\\.com/pnpm/pnpm/releases/download/(?<currentValue>v\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "packageNameTemplate": "pnpm/pnpm",
+      "depNameTemplate": "pnpm",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "dprint.json の公式プラグイン (dprint/dprint-plugin-*) の WASM URL を更新する。@ 以降の sha256 checksum は github-release-attachments datasource が release asset (plugin.wasm) の実ハッシュ照合で追従させる",
       "managerFilePatterns": ["/(^|/)dprint\\.json$/"],
       "matchStrings": [

@@ -103,6 +103,24 @@ repos:
         pass_filenames: false
         include_deleted: true
         stages: [pre-push]
+      # 整形は commit するファイルだけに行う (mise run format-web は web/ 全体を整形し、commit しない未追跡のファイルも書き換える)。
+      # biome は web/biome.jsonc を web/ から読むので、web/ に移って web/ を除いたパスを渡す。
+      - id: format-web
+        name: Format web sources with biome
+        language: system
+        entry: >-
+          mise exec -- bash -c 'cd web && exec node_modules/.bin/biome check --write --linter-enabled=false
+          --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
+        files: ^web/
+        stages: [pre-commit]
+      # web の型は API の OpenAPI から生成し、node と pnpm の版は mise.toml で決まるので、それらの変更でも実行する。
+      - id: lint-web
+        name: Type-check, lint and check formatting of web sources with mise run lint-web
+        language: system
+        entry: mise run lint-web
+        files: ^(web/|api/src/|api/(pyproject\.toml|uv\.lock|\.python-version)$|mise\.toml$|mise\.lock$)
+        pass_filenames: false
+        include_deleted: true
       # staged 差分だけを対象にした secret スキャン。CI の gitleaks job (全履歴) は commit 後の検知なので、
       # commit 前に止める役割はこの hook が担う
       - id: gitleaks

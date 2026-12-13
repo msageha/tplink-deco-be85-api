@@ -154,7 +154,7 @@ name = "api の層は routes から models・service へ一方向に依存する
 type = "layers"
 containers = ["api"]
 layers = [
-  "routes",
+  "routes | web",
   "models | service",
 ]
 exhaustive = true

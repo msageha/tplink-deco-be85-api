@@ -1,0 +1,8 @@
+---
+import { Operations } from "@/components/Operations";
+import Layout from "@/layouts/Layout.astro";
+---
+
+<Layout title="上級者向け" description="Deco の機能を、API (プログラムから呼び出す窓口) を通して直接操作します。" caution="設定を誤るとネットワークが使えなくなることがあります。内容が分かる操作だけを実行してください。">
+  <Operations client:load />
+</Layout>

@@ -1,0 +1,36 @@
+---
+// ナビゲーションのアイコン (24px の線画)。どのページのアイコンかを name で選ぶ。
+interface Props {
+  name: "dashboard" | "clients" | "wireless" | "system" | "operations";
+}
+
+const paths: Record<Props["name"], string[]> = {
+  dashboard: ["M3 12l9-8 9 8", "M5 10v10h5v-6h4v6h5V10"],
+  clients: ["M4 5h16v10H4z", "M8 19h8", "M12 15v4"],
+  wireless: [
+    "M2 9a15 15 0 0 1 20 0",
+    "M5.5 12.5a10 10 0 0 1 13 0",
+    "M9 16a5 5 0 0 1 6 0",
+    "M12 19.5h.01",
+  ],
+  system: [
+    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  ],
+  operations: ["M8 9l-4 3 4 3", "M16 9l4 3-4 3", "M13.5 6l-3 12"],
+};
+const { name } = Astro.props;
+---
+
+<svg
+  aria-hidden="true"
+  class="h-6 w-6"
+  fill="none"
+  stroke="currentColor"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  stroke-width="1.8"
+  viewBox="0 0 24 24"
+>
+  {paths[name].map((d) => <path d={d} />)}
+</svg>

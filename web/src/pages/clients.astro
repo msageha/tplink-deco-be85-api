@@ -1,0 +1,8 @@
+---
+import { Clients } from "@/components/Clients";
+import Layout from "@/layouts/Layout.astro";
+---
+
+<Layout title="機器の一覧" description="Deco につながっている・つながったことのあるスマートフォンやパソコンなどの一覧です。">
+  <Clients client:load />
+</Layout>
