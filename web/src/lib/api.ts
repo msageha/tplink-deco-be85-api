@@ -67,7 +67,7 @@ export function unwrap<T>({ data, error, response }: FetchResult<T>): T {
 
 /**
  * 型の無い呼び出し。OpenAPI から実行時に組み立てた操作 (上級者向けの画面) に使う。
- * 本文を読めない応答 (JSON でない・空) は data を undefined として unwrap に渡し、失敗にする。
+ * 本文が JSON でない応答と、成功の status で本文が空の応答は ApiError にする。
  */
 export async function callApi({
   method,

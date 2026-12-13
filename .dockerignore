@@ -11,5 +11,9 @@ api/src/api/static/
 !web/astro.config.mjs
 !web/tsconfig.json
 !web/public/favicon.svg
-!web/src/
+# web/src/ は、ソースの拡張子のファイルだけを入れる (.env などの手元の設定ファイルを build に渡さない)
+!web/src/**/*.ts
+!web/src/**/*.tsx
+!web/src/**/*.astro
+!web/src/**/*.css
 web/src/lib/schema.d.ts

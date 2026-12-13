@@ -23,7 +23,7 @@ function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
   const needle = query.trim().toLowerCase();
   const searching = needle !== "";
   const matched = operations.filter((operation) =>
-    [operation.path, operation.summary, operation.tag].some((text) =>
+    [operation.path, operation.summary, operation.description, operation.tag].some((text) =>
       text.toLowerCase().includes(needle),
     ),
   );
@@ -232,7 +232,7 @@ function OperationForm({ operation }: { operation: ApiOperation }) {
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [readResult, setReadResult] = useState<CallResult | null>(null);
   const [reading, setReading] = useState(false);
-  const write = useConfirmedWrite<unknown>();
+  const write = useConfirmedWrite();
   const id = useId();
   // 別の操作を選ぶとこのフォームは作り直されるので、読み取りの要求はフォームの寿命に合わせて中断する。
   const readController = useRef<AbortController | null>(null);
@@ -306,13 +306,18 @@ function OperationForm({ operation }: { operation: ApiOperation }) {
 
   // HTTP の成否だけを出し、成否の定型文は出さない。/api/raw などはルーターが拒否した応答も 200 の本文で返すので、
   // 「完了しました」と出すと拒否を成功に見せてしまう。
-  // 上級者向けの画面なので、失敗は技術的な内容 (API の detail) をそのまま出す。
+  // 上級者向けの画面なので、失敗は技術的な内容 (API の detail) をそのまま出す。結果が分からないときだけ、そう添える。
   const writeResult: CallResult | null =
     write.result === null
       ? null
       : write.result.ok
         ? { ok: true, data: write.result.data }
-        : { ok: false, message: write.result.problem.detail };
+        : {
+            ok: false,
+            message: write.result.outcomeUnknown
+              ? `反映されたか分かりません: ${write.result.problem.detail}`
+              : write.result.problem.detail,
+          };
   const shownResult = operation.readOnly ? readResult : writeResult;
 
   return (

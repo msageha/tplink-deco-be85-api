@@ -21,7 +21,7 @@ async function loadDevices(signal: AbortSignal) {
 
 function Reboot() {
   const { state, reload } = useLoad(loadDevices, { refreshIntervalMs: AUTO_REFRESH_INTERVAL_MS });
-  const { request, result, dialog } = useConfirmedWrite<unknown>();
+  const { request, result, dialog } = useConfirmedWrite();
 
   function reboot(macs: string[] | null, target: string) {
     request({
@@ -43,7 +43,10 @@ function Reboot() {
         つながりにくいなど調子が悪いときに試してください。再起動が終わるまで (数分)、その Deco
         につながる機器はインターネットにつながりません。
       </p>
-      <WriteResultMessage result={result} />
+      <WriteResultMessage
+        result={result}
+        successMessage="再起動を始めました。終わるまで数分かかります"
+      />
       <LoadView onRetry={reload} state={state}>
         {(devices) => (
           <ul className="space-y-2">

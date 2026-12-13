@@ -16,6 +16,7 @@ export function RefreshStatus({
 }) {
   const loaded = states.flatMap((state) => (state.status === "ok" ? [state] : []));
   const refreshing = loaded.some((state) => state.refreshing);
+  const loading = refreshing || states.some((state) => state.status === "loading");
   const oldest = loaded.reduce<Date | null>(
     (earliest, state) =>
       earliest === null || state.updatedAt < earliest ? state.updatedAt : earliest,
@@ -40,10 +41,10 @@ export function RefreshStatus({
           <ProblemText problem={refreshError} />
         </div>
       )}
-      {/* 読み直しの最中は押させない (ログのようにルーターに処理をさせる読み取りを重ねないため) */}
+      {/* 読み込みの最中は押させない (中断してもルーター側の処理は止まらず、ログのようにルーターに処理をさせる読み取りが重なるため) */}
       <button
         className="button"
-        disabled={refreshing}
+        disabled={loading}
         onClick={onRefresh}
         title={autoRefresh ? `開いている間は ${interval}ごとに自動で更新します` : undefined}
         type="button"

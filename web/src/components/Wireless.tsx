@@ -23,7 +23,7 @@ const BAND_LABELS: Record<WifiBand, string> = {
 const NETWORK_LABELS: Record<WifiNetwork, string> = { host: "家族用", guest: "ゲスト" };
 const NETWORK_HINTS: Record<WifiNetwork, string> = {
   host: "家の機器をつなぐ",
-  guest: "来客用。家の機器とは分けられています",
+  guest: "来客用",
 };
 // 帯域ごとの向き・不向きを、使う人が選べる言葉で添える。
 const BAND_HINTS: Record<WifiBand, string> = {
@@ -39,11 +39,8 @@ const SECURITY_LABELS: Record<string, string> = {
   none: "なし (暗号化しない)",
 };
 
-function securityLabel(encryption: string): string {
-  // readNetwork は、ルーターが方式を返さないとき「不明」を返す。
-  return encryption === "不明"
-    ? encryption
-    : (SECURITY_LABELS[encryption] ?? encryption.toUpperCase());
+function securityLabel(encryption: string | null): string {
+  return encryption === null ? "不明" : (SECURITY_LABELS[encryption] ?? encryption.toUpperCase());
 }
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
 
@@ -62,7 +59,7 @@ function BandCard({
 }: {
   band: WifiBand;
   networks: Record<string, unknown>;
-  onWrite: (write: Write<unknown>) => void;
+  onWrite: (write: Write) => void;
 }) {
   return (
     <section className="card space-y-3">
@@ -95,7 +92,7 @@ function NetworkSettings({
   band: WifiBand;
   network: WifiNetwork;
   current: Record<string, unknown>;
-  onWrite: (write: Write<unknown>) => void;
+  onWrite: (write: Write) => void;
 }) {
   // 編集を始めた時点の値。変更した項目はこれと比べて決める (自動更新で current が変わっても、触っていない項目を書かない)。
   const [editBase, setEditBase] = useState<EditableSettings | null>(null);
@@ -197,7 +194,7 @@ function NetworkSettings({
       </div>
       {/* 値が変わったら作り直し、表示中のパスワードと開いた QR コードを閉じる */}
       <WifiCredentials
-        key={`${ssid}\n${password}`}
+        key={`${ssid}\n${password}\n${qrText}`}
         label={label}
         open={open}
         password={password}
@@ -206,7 +203,6 @@ function NetworkSettings({
       />
       {editBase === null ? (
         <button
-          aria-expanded={false}
           aria-label={`${label} の名前・パスワードを変更`}
           className="button w-full sm:w-auto"
           onClick={openEdit}
@@ -267,7 +263,7 @@ function NetworkSettings({
 
 export function Wireless() {
   const { state, reload } = useLoad(loadWireless, { refreshIntervalMs: AUTO_REFRESH_INTERVAL_MS });
-  const { request, result, dialog } = useConfirmedWrite<unknown>(reload);
+  const { request, result, dialog } = useConfirmedWrite(reload);
 
   return (
     <div className="space-y-4">

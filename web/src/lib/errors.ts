@@ -1,17 +1,16 @@
 import { ApiError } from "@/lib/api";
 
-// API の失敗の status (api/src/main.py の例外との対応)。
+// API の失敗の status (api/src/main.py の例外との対応。500 は API の想定外の失敗)。
 const BAD_REQUEST = 400;
 const UNAUTHORIZED = 401;
 const PAYLOAD_TOO_LARGE = 413;
 const UNPROCESSABLE = 422;
+const INTERNAL_SERVER_ERROR = 500;
 const BAD_GATEWAY = 502;
 const GATEWAY_TIMEOUT = 504;
-// これより小さい status は成功。成功なのに本文を読めなかった応答の判定に使う。
-const MULTIPLE_CHOICES = 300;
 
 function summarize(error: unknown): string {
-  // fetch の TypeError は、この機器から API のサーバーへ届かなかったことを表す。
+  // fetch の TypeError は、API のサーバーと通信できなかった (要求が届かなかったか、応答を受け取る前に切れた) ことを表す。
   if (error instanceof TypeError) {
     return "サーバーと通信できませんでした。この機器がネットワークにつながっているか確かめてください。";
   }
@@ -51,9 +50,9 @@ export function describeProblem(error: unknown): Problem {
 }
 
 /**
- * 書き込みの結果が分からない失敗か。応答が届かなかった (fetch の TypeError)・API がルーターに届かなかった (504)・
- * ルーターの応答を解釈できなかった (error_code が数値でない 502)・成功の status なのに本文を読めなかったときは、
- * ルーターが変更を反映した後の失敗も含むので、失敗とは言い切れない。error_code が数値の 502 は、ルーターが要求を拒否したもの。
+ * 書き込みの結果が分からない失敗か。拒否されたと分かる失敗 (API の入力検証などの 4xx と、ルーターが error_code を
+ * 返した 502) のほかは、ルーターが変更を反映した後の失敗も含むので、失敗とは言い切れない: 応答が届かなかった
+ * (fetch の TypeError)・API や途中の中継が失敗した・成功の status なのに本文を読めなかった。
  */
 export function isOutcomeUnknown(error: unknown): boolean {
   // openapi-fetch は、成功の status の本文を JSON として読めないと SyntaxError を投げる。
@@ -63,9 +62,8 @@ export function isOutcomeUnknown(error: unknown): boolean {
   if (!(error instanceof ApiError)) {
     return false;
   }
-  return (
-    error.status < MULTIPLE_CHOICES ||
-    error.status === GATEWAY_TIMEOUT ||
-    (error.status === BAD_GATEWAY && typeof error.routerErrorCode !== "number")
-  );
+  const rejected =
+    (error.status >= BAD_REQUEST && error.status < INTERNAL_SERVER_ERROR) ||
+    (error.status === BAD_GATEWAY && typeof error.routerErrorCode === "number");
+  return !rejected;
 }

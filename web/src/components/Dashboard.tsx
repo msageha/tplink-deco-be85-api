@@ -128,7 +128,7 @@ function DecoCard({ deco }: { deco: DecoNode }) {
   );
 }
 
-// 全体の状態ごとの見た目と文言。正常 (ok)・注意 (warn: インターネットにはつながるがオフラインの Deco がある)・
+// 全体の状態ごとの見た目と文言。正常 (ok)・注意 (warn: インターネットにはつながるが、オンラインと分からない Deco がある)・
 // 異常 (error: インターネットにつながらない) の 3 つを、色・印・言葉のすべてで区別する。
 const STATUS_VIEWS = {
   ok: {
@@ -144,7 +144,7 @@ const STATUS_VIEWS = {
     mark: "!",
     title: "インターネットにつながっています",
     message:
-      "ただし、オフラインの Deco があります。下の一覧で確かめ、電源が入っているか見てください。",
+      "ただし、オフラインか、状態の分からない Deco があります。下の一覧で確かめ、電源が入っているか見てください。",
   },
   error: {
     card: "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950",

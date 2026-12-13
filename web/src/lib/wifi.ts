@@ -45,16 +45,25 @@ export function readNetwork(band: WifiBand, current: Record<string, unknown>) {
   // 応答に有効状態が無いときは不明として、切り替えを出さない (反転する元の値が分からない)。
   const enabled = typeof current["enable"] === "boolean" ? current["enable"] : null;
   const hidden = current["enable_hide_ssid"] === true;
-  const ssid = typeof current["ssid"] === "string" ? decodeBase64Text(current["ssid"]) : "";
-  const password =
-    typeof current["password"] === "string" ? decodeBase64Text(current["password"]) : "";
+  const rawSsid = typeof current["ssid"] === "string" ? current["ssid"] : "";
+  // 平文に戻せない SSID は、ルーターの値のまま表示するが、接続の情報としては共有しない。
+  const decodedSsid = decodeBase64Text(rawSsid);
+  const ssid = decodedSsid ?? rawSsid;
   const encryption =
-    typeof current["encryption_mode"] === "string" ? current["encryption_mode"] : "不明";
+    typeof current["encryption_mode"] === "string" ? current["encryption_mode"] : null;
   // パスワードで守らないと分かるネットワーク (OWE・なし)。パスワードが応答に無いだけの暗号化されたネットワークと区別し、
   // そちらには「パスワードなし」と表示せず、パスワード無しの QR コードも出さない。
   const open = encryption === "owe" || encryption === "none";
-  const shareable = ssid !== "" && (password !== "" || open);
-  const qrText = shareable ? wifiQrText({ ssid, password, hidden, sae: band === "band6" }) : null;
+  // パスワードを使わないネットワークの応答に以前のパスワードが残っていても、表示・共有しない。
+  // 平文に戻せないパスワードは、読み取れなかったものとして扱う。
+  const password =
+    !open && typeof current["password"] === "string"
+      ? (decodeBase64Text(current["password"]) ?? "")
+      : "";
+  const qrText =
+    decodedSsid !== null && decodedSsid !== "" && (password !== "" || open)
+      ? wifiQrText({ ssid: decodedSsid, password, hidden, sae: band === "band6" })
+      : null;
   return { enabled, hidden, ssid, password, encryption, open, qrText };
 }
 

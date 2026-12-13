@@ -5,8 +5,8 @@ export function formatUsage(ratio: number | null | undefined): string {
   return ratio === null || ratio === undefined ? "-" : `${Math.round(ratio * PERCENT)}%`;
 }
 
-/** ルーターが base64 で返す文字列 (SSID など) を平文にする。UTF-8 として読めなければ base64 のまま返す */
-export function decodeBase64Text(value: string): string {
+/** ルーターが base64 で返す文字列 (SSID など) を平文にする。base64 の UTF-8 として読めなければ null */
+export function decodeBase64Text(value: string): string | null {
   try {
     const bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
     // 先頭の U+FEFF も SSID の一部なので、BOM として落とさない。
@@ -14,7 +14,7 @@ export function decodeBase64Text(value: string): string {
   } catch (error) {
     // atob は base64 でない文字列で DOMException を、fatal の TextDecoder は UTF-8 でないバイト列で TypeError を投げる。
     if (error instanceof DOMException || error instanceof TypeError) {
-      return value;
+      return null;
     }
     throw error;
   }
