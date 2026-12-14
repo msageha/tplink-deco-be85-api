@@ -168,7 +168,7 @@ depends = ["build-image"]
 run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT deco-be85-api:latest"
 
 [tasks.check-image]
-description = "Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない"
+description = "Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI と /docs (Swagger UI) が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない"
 depends = ["build-image"]
 # /api/health と web UI は Deco に接続しないので、ダミーの設定で起動できる。host 側の port は空きを Docker に選ばせ、開発サーバーと衝突させない。
 run = """
@@ -228,6 +228,33 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
     done
     assets=$imported
   done
+done
+# /docs の Swagger UI: HTML と、それが読む JavaScript・CSS (web の build が swagger-ui/ に置く) がすべて取れるか
+# (main.py の URL と build の出力のずれや、イメージに入れ損ねたファイルを検出する)
+if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{content-security-policy}' --noproxy 127.0.0.1 --max-time 5 "$base/docs") \\
+  || [ "$response" != "200|frame-ancestors 'none'" ]; then
+  echo "GET /docs failed (status|Content-Security-Policy: $response)" >&2
+  exit 1
+fi
+assets=$(grep -oE '/static/swagger-ui/[^"]+' "$body" | sort -u)
+for extension in js css; do
+  if ! printf '%s\n' "$assets" | grep -q "[.]$extension\\$"; then
+    echo "/docs loads no .$extension from /static/swagger-ui/" >&2
+    exit 1
+  fi
+done
+for asset in $assets; do
+  case "$asset" in
+    *.js) expected=text/javascript ;;
+    *.css) expected=text/css ;;
+    *) echo "/docs loads $asset, which is neither JavaScript nor CSS" >&2; exit 1 ;;
+  esac
+  # nosniff を付けているので、Content-Type が違うとブラウザは読まない
+  if ! response=$(curl -sS -o /dev/null -w '%{http_code}|%header{content-type}' --noproxy 127.0.0.1 --max-time 5 "$base$asset") \\
+    || [ "${response%%;*}" != "200|$expected" ]; then
+    echo "GET $asset failed (status|Content-Type: $response)" >&2
+    exit 1
+  fi
 done
 """
 

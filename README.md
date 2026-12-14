@@ -437,7 +437,7 @@ web UI をビルドし、API が /static/ で配信する api/src/api/static に
 
 - **Usage:** `check-image`
 
-Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない
+Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI と /docs (Swagger UI) が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない
 
 ## `clean`
 
