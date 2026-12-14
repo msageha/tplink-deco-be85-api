@@ -198,9 +198,10 @@ if [ "$redirect" != "307 $base/static/" ]; then
 fi
 for page in /static/ /static/clients/ /static/operations/ /static/system/ /static/wireless/; do
   # ページからルーターを操作できるので、別のサイトのページへの埋め込みを禁じるヘッダも見る
-  if ! response=$(curl -sS -o "$body" -w '%{http_code} %header{content-security-policy}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
-    || [ "$response" != "200 frame-ancestors 'none'" ]; then
-    echo "GET $page failed (status and Content-Security-Policy: $response)" >&2
+  # HTML は build し直すと読むファイルが変わるので、毎回検証させる (no-cache)
+  if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{content-security-policy}|%header{cache-control}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
+    || [ "$response" != "200|frame-ancestors 'none'|no-cache" ]; then
+    echo "GET $page failed (status|Content-Security-Policy|Cache-Control: $response)" >&2
     exit 1
   fi
   assets=$(grep -oE '/static/_astro/[^"]+[.](js|css)' "$body" | sort -u)
@@ -215,9 +216,10 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
     for asset in $assets; do
       case "$checked" in *" $asset "*) continue ;; esac
       checked="$checked$asset "
-      if ! status=$(curl -sS -o "$body" -w '%{http_code}' --noproxy 127.0.0.1 --max-time 5 "$base$asset") \\
-        || [ "$status" != 200 ]; then
-        echo "GET $asset failed (status: $status)" >&2
+      # _astro/ のファイルは名前に内容の hash を含むので、検証させずにキャッシュさせる
+      if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{cache-control}' --noproxy 127.0.0.1 --max-time 5 "$base$asset") \\
+        || [ "$response" != "200|max-age=31536000, immutable" ]; then
+        echo "GET $asset failed (status|Cache-Control: $response)" >&2
         exit 1
       fi
       # build した JavaScript は、同じディレクトリのファイルを "./<name>.js" で import する
