@@ -59,7 +59,7 @@ export function describeProblem(error: unknown): Problem {
  * (fetch の TypeError)・API や途中の中継が失敗した・成功の status なのに本文を読めなかった。
  */
 export function isOutcomeUnknown(error: unknown): boolean {
-  // openapi-fetch は、成功の status の本文を JSON として読めないと SyntaxError を投げる。
+  // API の関数が使う fetcher は、成功の status の本文を JSON として読めないと SyntaxError を投げる。
   if (error instanceof TypeError || error instanceof SyntaxError) {
     return true;
   }

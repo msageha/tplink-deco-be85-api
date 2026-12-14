@@ -34,7 +34,7 @@ web/
   src/
     pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)
     components/      画面と共通の部品 (読み込みの状態の表示・確認のダイアログ)
-    api/client.ts    API の呼び出し。型は API の OpenAPI から生成する (src/api/schema.d.ts)
+    api/client.ts    API の呼び出しの失敗の扱いと、型の無い呼び出し。呼ぶ関数と型は API の OpenAPI から生成する (src/api/generated.ts)
     lib/             OpenAPI からの操作の一覧・表示の整形
 ```
 
@@ -72,8 +72,9 @@ URL / checksum を固定しています。CI (`ci.yaml`) もローカルも同�
 同じ検証をローカルで再現できます。タスクの一覧は README の「[タスク](../README.md#タスク)」を参照してください。
 
 web UI (`web/`) は Astro・React・Tailwind CSS で書き、依存は pnpm (`web/pnpm-lock.yaml`) で入れます。lint と整形は biome、
-型検査は `astro check` です。API の TypeScript の型 (`web/src/api/schema.d.ts`) は、API の OpenAPI から
-`mise run openapi-types` が生成します (追跡しない。`lint-web`・`dev-web` が先に実行する)。
+型検査は `astro check` です。web が API を呼ぶ関数と型 (`web/src/api/generated.ts`) は、API の OpenAPI から
+`mise run openapi-client` が [orval](https://orval.dev/) で生成します (追跡しない。`lint-web`・`build-web`・`dev-web` が先に実行し、
+Docker の build も `builder` stage が出した OpenAPI から同じ設定 (`web/orval.config.ts`) で生成する)。
 `web/pnpm-workspace.yaml` で、公開から 7 日未満の版を入れず (`minimumReleaseAge`)、公開元の証明が前の版より弱い版も入れません。
 
 ```bash

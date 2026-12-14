@@ -85,29 +85,31 @@ run = "pnpm --dir web install --frozen-lockfile"
 
 [tasks.dev-web]
 description = "web UI の開発サーバーを http://127.0.0.1:4321/static/ で起動する。/api への要求は mise run dev のサーバーへ送る"
-depends = ["openapi-types"]
+depends = ["openapi-client"]
 dir = "{{config_root}}/web"
 run = "pnpm run dev"
 
-[tasks.openapi-types]
-description = "API の OpenAPI から、web UI の TypeScript の型 (web/src/api/schema.d.ts) を生成する。lint-web が先に実行する"
+[tasks.openapi-client]
+description = "API の OpenAPI から、web UI が API を呼ぶ関数と型 (web/src/api/generated.ts) を orval で生成する。web UI の検査・build・開発サーバーが先に実行する"
 depends = ["install-web"]
 # OpenAPI の生成は Deco に接続しないが、settings は import 時に必須の環境変数を検証するので、ダミーの値を渡す。
+# orval は web/orval.config.ts の設定で web/openapi.json を読む。Dockerfile も同じ手順で生成する。
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+spec="$(mktemp web/openapi.json.XXXXXX)"
+trap 'rm -f "$spec"' EXIT
 PASSWORD=dummy TPLINK_EMAIL=dummy@example.com DECO_HOST=http://192.0.2.1 PYTHONPATH=api/src \
   uv run --locked --project api python -c 'import json, sys; from main import app; json.dump(app.openapi(), sys.stdout)' \
-  > "$work/openapi.json"
-# 既定値のある項目は、要求の本文では省ける。openapi-typescript の既定 (default-non-nullable) はそれを必須の型にするので外す。
-pnpm --dir web exec openapi-typescript "$work/openapi.json" --default-non-nullable false --output src/api/schema.d.ts
+  > "$spec"
+# 同時に動くほかの生成 (lint-web と build-web 等) が書きかけの OpenAPI を読まないよう、書き終えてから置き換える。
+mv "$spec" web/openapi.json
+pnpm --dir web exec orval --fail-on-warnings
 """
 
 [tasks.lint-web]
 description = "web UI の型 (astro check)、lint と整形 (biome) を検査する"
-depends = ["openapi-types"]
+depends = ["openapi-client"]
 dir = "{{config_root}}/web"
 # 1 つ目の失敗で止めず、全部の検査の結果を出してから失敗を返す。
 run = """
@@ -144,7 +146,7 @@ run = "pnpm run format"
 
 [tasks.build-web]
 description = "web UI をビルドし、API が /static/ で配信する api/src/api/static に置く"
-depends = ["install-web"]
+depends = ["openapi-client"]
 run = """
 #!/usr/bin/env bash
 set -euo pipefail

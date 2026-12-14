@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!dist", "!.astro", "!pnpm-lock.yaml", "!src/api/schema.d.ts"]
+    "includes": ["**", "!dist", "!.astro", "!pnpm-lock.yaml", "!openapi.json", "!src/api/generated.ts"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -158,8 +158,8 @@
       }
     },
     {
-      // Astro は設定ファイルに default export を求める。
-      "includes": ["astro.config.mjs"],
+      // Astro と orval は設定ファイルに default export を求める。
+      "includes": ["astro.config.mjs", "orval.config.ts"],
       "linter": {
         "rules": {
           "style": {

@@ -425,7 +425,7 @@ Docker イメージ deco-be85-api:latest を build する
 
 ## `build-web`
 
-- Depends: install-web
+- Depends: openapi-client
 
 - **Usage:** `build-web`
 
@@ -459,7 +459,7 @@ API の開発サーバーを http://127.0.0.1:8000 で起動する。ソース�
 
 ## `dev-web`
 
-- Depends: openapi-types
+- Depends: openapi-client
 
 - **Usage:** `dev-web`
 
@@ -499,19 +499,19 @@ API の Python の lint と整形 (ruff)、モジュール間の依存の向き 
 
 ## `lint-web`
 
-- Depends: openapi-types
+- Depends: openapi-client
 
 - **Usage:** `lint-web`
 
 web UI の型 (astro check)、lint と整形 (biome) を検査する
 
-## `openapi-types`
+## `openapi-client`
 
 - Depends: install-web
 
-- **Usage:** `openapi-types`
+- **Usage:** `openapi-client`
 
-API の OpenAPI から、web UI の TypeScript の型 (web/src/api/schema.d.ts) を生成する。lint-web が先に実行する
+API の OpenAPI から、web UI が API を呼ぶ関数と型 (web/src/api/generated.ts) を orval で生成する。web UI の検査・build・開発サーバーが先に実行する
 
 ## `pre-commit`
 

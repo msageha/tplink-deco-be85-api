@@ -1,7 +1,4 @@
-import type { components } from "@/api/schema";
-
-type WifiNetworkConfig = components["schemas"]["WifiNetworkConfig"];
-type WirelessSettings = components["schemas"]["WirelessSettings"];
+import type { WifiNetworkConfig, WirelessSettings } from "@/api/generated";
 
 // QR コードの Wi-Fi の書式 (`WIFI:T:<方式>;S:<SSID>;P:<パスワード>;H:<非表示>;;`) で、値の中で区切りと解釈される文字。
 // 値を二重引用符では囲まない (Android の parser は引用符を外さず、値の一部として扱う)。

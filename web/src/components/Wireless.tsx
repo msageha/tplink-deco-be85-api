@@ -1,7 +1,14 @@
 import { type SubmitEvent, useRef, useState } from "react";
 
-import { api, unwrap } from "@/api/client";
-import type { components } from "@/api/schema";
+import {
+  getWireless,
+  postWireless,
+  postWirelessConfig,
+  type WifiBand,
+  type WifiBandConfig,
+  type WifiNetwork,
+  type WifiNetworkConfig,
+} from "@/api/generated";
 import { EnableSwitch } from "@/components/EnableSwitch";
 import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
@@ -10,11 +17,6 @@ import { WifiCredentials } from "@/components/WifiCredentials";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 import { diffSettings, type EditableSettings, readNetwork } from "@/lib/wifi";
-
-type WifiBand = components["schemas"]["WifiBand"];
-type WifiNetwork = components["schemas"]["WifiNetwork"];
-type WifiBandConfig = components["schemas"]["WifiBandConfig"];
-type WifiNetworkConfig = components["schemas"]["WifiNetworkConfig"];
 
 const BAND_LABELS: Record<WifiBand, string> = {
   band2_4: "2.4 GHz",
@@ -60,8 +62,8 @@ function securityLabel(encryption: string | null): string {
 const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
 
-async function loadWireless(signal: AbortSignal) {
-  return unwrap(await api.GET("/api/wireless", { signal }));
+function loadWireless(signal: AbortSignal) {
+  return getWireless({ signal });
 }
 
 function BandCard({
@@ -138,10 +140,7 @@ function NetworkSettings({
       }`,
       confirmLabel: `${action}にする`,
       destructive: currentlyEnabled,
-      send: () =>
-        api
-          .POST("/api/wireless", { body: { band, network, enable: !currentlyEnabled } })
-          .then(unwrap),
+      send: () => postWireless({ band, network, enable: !currentlyEnabled }),
     });
   }
 
@@ -180,9 +179,7 @@ function NetworkSettings({
       destructive: false,
       // 自動更新や書き込み後の読み直しはフォームを残すので、送れたときに閉じる。
       send: async () => {
-        const updated = unwrap(
-          await api.POST("/api/wireless/config", { body: { band, network, settings } }),
-        );
+        const updated = await postWirelessConfig({ band, network, settings });
         closeEdit();
         return updated;
       },
