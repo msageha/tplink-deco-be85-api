@@ -135,7 +135,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 ## 依存関係の更新 (Renovate)
 
-`.github/renovate.json` は [dope-corp/.github の preset](https://github.com/dope-corp/.github/blob/main/renovate-preset.json) を版を固定して参照し、このリポジトリ固有の設定だけを足しています。共通の挙動 (PR を作る時間帯・公開から 7 日の猶予・自動 merge の範囲) は [dope-corp/template の README](https://github.com/dope-corp/template#依存の更新-renovate) にあります。
+`.github/renovate.json` は [msageha/.github の preset](https://github.com/msageha/.github/blob/main/renovate-preset.json) を版を固定して参照し、このリポジトリ固有の設定だけを足しています。共通の挙動 (PR を作る時間帯・公開から 7 日の猶予・自動 merge の範囲) は [msageha/.github の README](https://github.com/msageha/.github#renovate-preset) にあります。
 
 更新の PR は毎週日曜 9 時から月曜 9 時 (Asia/Tokyo) に作られ、版の更新は公開から 7 日たってから PR になります。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含む) は 1 つの PR にまとめ、CI が通れば Renovate が自動で merge します (`platformAutomerge: false`。GitHub の auto-merge は使いません)。脆弱性の alert による更新は 7 日を待たずに PR になり、人手でレビューして merge します。major は個別の PR で人手でレビューします。
 
@@ -156,7 +156,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 ## CI
 
-`.github/workflows/ci.yaml` と `pr-title.yaml` は pull request で次の job を並列に実行します。job の `name` が required status check の名前になり、[dope-corp/.github](https://github.com/dope-corp/.github) の reusable workflow を呼ぶ job は `<呼び出し側の job の name> / <本体の job の name>` になります。
+`.github/workflows/ci.yaml` と `pr-title.yaml` は pull request で次の job を並列に実行します。job の `name` が required status check の名前になり、[msageha/.github](https://github.com/msageha/.github) の reusable workflow を呼ぶ job は `<呼び出し側の job の name> / <本体の job の name>` になります。
 
 - `prek`: `mise run pre-commit` で全ファイルに commit 時の hook (commit message と `no-commit-to-branch` を除く) を実行し、zizmor と jactionlint を online の検査込みで実行します。`lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
 - `gitleaks / gitleaks`: コミット履歴全体のシークレットスキャン (`reusable-gitleaks.yaml`)。
@@ -237,12 +237,12 @@ gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 JSON
 gh api -X PUT "repos/$REPO/private-vulnerability-reporting"
 
-# Actions: GitHub 公式・verified creator と、jdx/mise-action・anthropics/claude-code-action・dope-corp/.github の reusable workflow だけを許可し、SHA pin を必須にする
+# Actions: GitHub 公式・verified creator と、jdx/mise-action・anthropics/claude-code-action・msageha/.github の reusable workflow だけを許可し、SHA pin を必須にする
 gh api -X PUT "repos/$REPO/actions/permissions" --input - <<'JSON'
 {"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
 JSON
 gh api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - <<'JSON'
-{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*", "anthropics/claude-code-action@*", "dope-corp/.github/.github/workflows/reusable-*@*"]}
+{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*", "anthropics/claude-code-action@*", "msageha/.github/.github/workflows/reusable-*@*"]}
 JSON
 
 # Dependabot: 脆弱性の alert だけを有効にする (Renovate が alert から 7 日を待たずに更新の PR を作る。security updates は使わない)
