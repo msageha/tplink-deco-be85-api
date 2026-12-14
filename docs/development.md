@@ -242,7 +242,7 @@ gh api -X PUT "repos/$REPO/actions/permissions" --input - <<'JSON'
 {"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
 JSON
 gh api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - <<'JSON'
-{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*", "anthropics/claude-code-action@*", "dope-corp/.github/.github/workflows/*@*"]}
+{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*", "anthropics/claude-code-action@*", "dope-corp/.github/.github/workflows/reusable-*@*"]}
 JSON
 
 # Dependabot: 脆弱性の alert だけを有効にする (Renovate が alert から 7 日を待たずに更新の PR を作る。security updates は使わない)
