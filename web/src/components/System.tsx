@@ -1,7 +1,12 @@
 import { useCallback, useState } from "react";
 
-import { api, unwrap } from "@/api/client";
-import type { components } from "@/api/schema";
+import {
+  devicesApiDevicesGet,
+  type FirmwareStatus,
+  rebootApiRebootPost,
+  systemFirmwareApiSystemFirmwareGet,
+  systemLogApiSystemLogPost,
+} from "@/api/generated";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
@@ -13,10 +18,8 @@ import { describeProblem, type Problem } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
-type FirmwareStatus = components["schemas"]["FirmwareStatus"];
-
-async function loadDevices(signal: AbortSignal) {
-  return unwrap(await api.GET("/api/devices", { signal }));
+function loadDevices(signal: AbortSignal) {
+  return devicesApiDevicesGet({ signal });
 }
 
 function Reboot() {
@@ -29,7 +32,7 @@ function Reboot() {
       description: `${target}を再起動します。再起動が終わるまで (数分)、Deco につながる機器はインターネットにつながりません。`,
       confirmLabel: "再起動する",
       destructive: true,
-      send: () => api.POST("/api/reboot", { body: { confirm: true, macs } }).then(unwrap),
+      send: () => rebootApiRebootPost({ confirm: true, macs }),
     });
   }
 
@@ -131,13 +134,10 @@ function Firmware() {
   // TP-Link cloud への問い合わせに数秒かかるので、開いたときには呼ばず、ボタンで確かめる。
   function run() {
     setCheck({ status: "loading" });
-    api
-      .GET("/api/system/firmware")
-      .then(unwrap)
-      .then(
-        (data) => setCheck({ status: "ok", data }),
-        (error: unknown) => setCheck({ status: "error", problem: describeProblem(error) }),
-      );
+    systemFirmwareApiSystemFirmwareGet().then(
+      (data) => setCheck({ status: "ok", data }),
+      (error: unknown) => setCheck({ status: "error", problem: describeProblem(error) }),
+    );
   }
 
   return (
@@ -196,7 +196,7 @@ function SystemLog() {
   const [index, setIndex] = useState(0);
   const load = useCallback(
     async (signal: AbortSignal) =>
-      readLogPage(await api.POST("/api/system/log", { body: { index }, signal }).then(unwrap)),
+      readLogPage(await systemLogApiSystemLogPost({ index }, { signal })),
     [index],
   );
   const { state, reload } = useLoad(load);

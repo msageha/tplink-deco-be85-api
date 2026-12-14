@@ -19,3 +19,10 @@ strictPeerDependencies: true
 # を要求する依存を 8 系に下げない。上書きを外しても css-what が 8.1.0 以上に解決されるようになったら外す。
 overrides:
   "css-what@<8.1.0": ^8.1.0
+  # orval が使う @scalar/json-magic 0.16 は undici ^7 を要求するが、7.30.4 未満の 7 系には GHSA-fgj4-8x8v-fqhm などの修正が無い。
+  # 上書きは 7 系の 7.30.4 未満に限り、8 系を要求する依存は変えない。orval の依存が undici 7.30.4 以上か 8 系になったら外す。
+  "undici@>=7.0.0 <7.30.4": ^7.30.4
+
+# esbuild は orval が使う。バイナリは optional dependency の platform 別パッケージで入るので、install の script は要らない。
+allowBuilds:
+  esbuild: false

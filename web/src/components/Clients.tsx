@@ -1,14 +1,15 @@
 import { useState } from "react";
 
-import { api, unwrap } from "@/api/client";
-import type { components } from "@/api/schema";
+import {
+  type ClientDevice,
+  clientsApiClientsGet,
+  clientsBlockedApiClientsBlockedGet,
+} from "@/api/generated";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
-
-type ClientDevice = components["schemas"]["ClientDevice"];
 
 // ルーターが返すつなぎ方の値を、画面の表記にする。ほかの値はそのまま出す。
 const CONNECTION_LABELS: Record<string, string> = {
@@ -36,12 +37,12 @@ const CLIENT_TYPE_LABELS: Record<string, string> = {
 };
 
 // 2 つの一覧は別の API なので別に読み、片方の失敗でもう片方を隠さない。
-async function loadClients(signal: AbortSignal) {
-  return unwrap(await api.GET("/api/clients", { signal }));
+function loadClients(signal: AbortSignal) {
+  return clientsApiClientsGet(undefined, { signal });
 }
 
-async function loadBlockedClients(signal: AbortSignal) {
-  return unwrap(await api.GET("/api/clients/blocked", { signal }));
+function loadBlockedClients(signal: AbortSignal) {
+  return clientsBlockedApiClientsBlockedGet({ signal });
 }
 
 function matches(client: ClientDevice, query: string): boolean {

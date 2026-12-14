@@ -1,16 +1,17 @@
 import type { ReactNode } from "react";
 
-import { api, unwrap } from "@/api/client";
-import type { components } from "@/api/schema";
+import {
+  type DashboardSummary,
+  type DecoNode,
+  dashboardApiDashboardGet,
+  healthApiHealthGet,
+} from "@/api/generated";
 import { Details } from "@/components/Details";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { formatUsage } from "@/lib/format";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
-
-type DecoNode = components["schemas"]["DecoNode"];
-type DashboardSummary = components["schemas"]["DashboardSummary"];
 
 // 使用率の状態を変える境目 (0〜1 の比率)。バーの色と、その下の言葉の両方に使う。
 const BUSY_RATIO = 0.8;
@@ -25,8 +26,8 @@ const ROLE_LABELS: Record<string, string> = {
 
 async function loadDashboard(signal: AbortSignal) {
   const [health, summary] = await Promise.all([
-    api.GET("/api/health", { signal }).then(unwrap),
-    api.GET("/api/dashboard", { signal }).then(unwrap),
+    healthApiHealthGet({ signal }),
+    dashboardApiDashboardGet({ signal }),
   ]);
   return { health, summary };
 }
