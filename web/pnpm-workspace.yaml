@@ -12,3 +12,9 @@ engineStrict: true
 
 # pnpm は既定では、peer dependency の範囲から外れた組み合わせを警告するだけで install を続ける。
 strictPeerDependencies: true
+
+# svgo 4.1.0 (astro が SVG の最適化に使う) と、その依存の css-select 6.0.0 は css-what ^7 を要求するが、7 系には
+# GHSA-4x64-245j-54h4・GHSA-2xp8-p559-r942・GHSA-9j36-46c5-8qff の修正が無い。8 系の破壊的変更は ESM-only 化だけで、
+# svgo と css-select は ESM から import するので上書きする。上書きを外しても css-what が 8.1.0 以上に解決されるようになったら外す。
+overrides:
+  css-what: ^8.1.0
