@@ -146,7 +146,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
   なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
 - `web/package.json` の依存と `web/pnpm-lock.yaml`、`tools/commitlint/package.json` の依存と `tools/commitlint/pnpm-lock.yaml` の更新。
-- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と runner (matrix の値を含む)、`jdx/mise-action` の mise の `version` (`Dockerfile` の mise の image と同じ版にする)。
+- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と runner (matrix の値を含む)、CI の mise 本体の版 (`ci.yaml` の `MISE_VERSION`。`Dockerfile` の mise の image と同じ版にする)。
 - `dprint.json` の plugin URL と checksum (`customManagers`)。
 - `Dockerfile` のベースイメージ。mise は tag (版) と digest、distroless は `nonroot` tag の digest を更新します。
   web UI と API の stage は node・pnpm・uv を `mise.lock` から入れるので、手元・CI・Docker の node・pnpm・uv は `mise.toml` の更新で揃って上がります。
@@ -187,7 +187,7 @@ required status check の名前になります。
 
 main への push では実行しません (main は PR 必須で、変更は PR の CI で検証してから merge されます)。
 workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョンをコメントで併記します。
-CI は mise を `MISE_LOCKED=1` で動かすので、mise がツールを入れるとき、runner のプラットフォームの URL と checksum が `mise.lock` に無ければ (`mise.lock` を消した場合も含めて) 失敗します。CI が使う mise 本体の版は、各 job の `jdx/mise-action` の `version` で固定します (全 job で同じ版にする。Renovate が更新する)。
+CI は mise を `MISE_LOCKED=1` で動かすので、mise がツールを入れるとき、runner のプラットフォームの URL と checksum が `mise.lock` に無ければ (`mise.lock` を消した場合も含めて) 失敗します。CI が使う mise 本体の版は、`ci.yaml` の `env` の `MISE_VERSION` で固定し、各 job の `jdx/mise-action` の `version` に渡します (Renovate が更新する)。
 
 ## GitHub リポジトリ設定
 

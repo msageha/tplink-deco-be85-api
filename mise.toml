@@ -2,7 +2,7 @@
 # latest 指定にしない。手で変更したときは `mise lock` を実行して mise.lock を追従させる。
 # Python 本体は mise ではなく uv が管理する (api/.python-version の minor を取得する)。
 [tools]
-uv = "0.13.13"
+uv = "0.13.15"
 prek = "0.6.0"
 # actionlint から派生し、その検査を含む workflow の linter。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
 "aqua:jdx/jactionlint" = "2.7.1"

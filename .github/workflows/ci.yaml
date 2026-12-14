@@ -23,12 +23,13 @@ defaults:
 # mise が lockfile を作り直し、記録した checksum と照合していないツールで検査が通る。
 env:
   MISE_LOCKED: "1"
+  # 各 job の jdx/mise-action が入れる mise 本体の版。指定しないと action は公開から 24 時間経った最新版を入れ、このリポジトリの
+  # 変更なしに版が変わる。Renovate が Dockerfile の jdxcode/mise の image と同じ版に更新する (renovate.json)。sha256 は指定しない。
+  # 指定すると action が署名による検証を省き、arch ごとに違う値を image job の matrix で持ち分ける必要も出る。
+  MISE_VERSION: 2026.12.6
 
 # job の name がそのまま required status check の名前になる (docs/development.md「GitHub リポジトリ設定」参照)。
 # runner は ubuntu-latest のような alias にしない。GitHub が alias の指す image を移すと、このリポジトリの変更なしに壊れうる。
-# 同じ理由で、mise-action が入れる mise の版も version で固定する (Renovate が Dockerfile の mise の image と同じ版に更新する)。
-# sha256 は指定しない。指定すると action が署名付きの checksum による検証を省き、arch ごとに違う値を image job の matrix で
-# 持ち分ける必要も出る。
 # runner の版は、renovate.json の customManagers が runs-on: と runner: の値から拾い、x64 と arm64 で同じ版にそろえて更新する
 # (ほかの key に書いた runner は更新されない)。
 jobs:
@@ -45,7 +46,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.6
+          version: ${{ env.MISE_VERSION }}
 
       # prek の zizmor hook は token が無く offline audit だけになるので、online audit
       # (impostor-commit・known-vulnerable-actions 等) を含めてここで実行する。
@@ -80,7 +81,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.6
+          version: ${{ env.MISE_VERSION }}
           install_args: gitleaks
         env:
           MISE_NO_HOOKS: "1"
@@ -103,7 +104,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.6
+          version: ${{ env.MISE_VERSION }}
           install_args: uv
         env:
           MISE_NO_HOOKS: "1"
@@ -136,7 +137,7 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.6
+          version: ${{ env.MISE_VERSION }}
           install: false
           cache: false
 
