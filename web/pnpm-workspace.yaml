@@ -26,3 +26,5 @@ overrides:
 # esbuild は orval が使う。バイナリは optional dependency の platform 別パッケージで入るので、install の script は要らない。
 allowBuilds:
   esbuild: false
+  # @scarf/scarf は swagger-ui-dist の依存で、install の script は利用状況を Scarf へ送るだけなので、動かさない。
+  "@scarf/scarf": false

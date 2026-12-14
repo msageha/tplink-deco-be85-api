@@ -32,7 +32,7 @@ api/
 web/
   astro.config.mjs   base (/static)・CSP・dev server の proxy
   src/
-    pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)
+    pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)と、API の /docs (Swagger UI) が読む swagger-ui-dist の配布物 (swagger-ui/[file].ts)
     components/      画面と共通の部品 (読み込みの状態の表示・確認のダイアログ)
     api/client.ts    API の呼び出しの失敗の扱いと、型の無い呼び出し。呼ぶ関数と型は API の OpenAPI から生成する (src/api/generated.ts)
     lib/             OpenAPI からの操作の一覧・表示の整形

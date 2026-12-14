@@ -78,7 +78,7 @@ mise run dev   # PASSWORD と TPLINK_EMAIL を fnox で復号し、uvicorn を -
 ```
 
 - web UI: http://127.0.0.1:8000/ (`/static/` へ redirect)。`mise run build-web` で `web/` をビルドしてから開きます (後述)。
-- Swagger UI: http://127.0.0.1:8000/docs
+- Swagger UI: http://127.0.0.1:8000/docs 。web UI と同じく、`mise run build-web` でビルドしてから開きます。
 - ルーターへのログインは遅延 (最初の API 呼び出し時)。401/403 やログイン画面 (非 JSON)、暗号文の空な
   `{"data": ""}` (Deco の管理画面などほかのクライアントのログインでセッションが無効になったとき) が
   返ったら、自動で再ログインして 1 回だけ再送します。
