@@ -4,8 +4,7 @@
 [tools]
 uv = "0.13.15"
 prek = "0.6.0"
-# actionlint から派生し、その検査を含む workflow の linter。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
-"aqua:jdx/jactionlint" = "2.7.1"
+jactionlint = "v2.7.1"
 dprint = "0.66.1"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
 fnox = "v1.51.0"
@@ -13,8 +12,10 @@ gitleaks = "8.30.1"
 hadolint = "2.15.1"
 typos = "1.53.0"
 zizmor = "1.33.1"
-# jactionlint が run: スクリプトの検査に使う。ローカルと CI で検査内容が変わらないように pin する
+# jactionlint は PATH の shellcheck で run: を検査するため、ローカルと CI で揃えて pin する
 shellcheck = "0.12.0"
+# claude-sweep の reusable workflow が使う
+gh = "2.106.1"
 # web/ の build と検査に使う。Dockerfile の web の stage も mise.lock からこの版を入れる
 node = "26.14.0"
 pnpm = "12.27.0"
@@ -60,14 +61,6 @@ PYTHONPATH=src uv run --locked lint-imports || status=1
 uv run --locked ty check || status=1
 exit "$status"
 """
-
-# --persona auditor: false positive を含めて全 finding を出す最も厳しい設定。
-# --strict-collection: 解析できない入力を黙って飛ばさず失敗にする。
-# --no-ignores / --no-config: inline の ignore コメントと設定ファイルによる除外・audit の無効化を効かせない。
-# online audit (impostor-commit 等) は ZIZMOR_GITHUB_TOKEN / GH_TOKEN / GITHUB_TOKEN のどれかがあるときだけ走る。
-[tasks.zizmor]
-description = "GitHub Actions の workflow と .pre-commit-config.yaml を zizmor で監査する。online audit には ZIZMOR_GITHUB_TOKEN が要る"
-run = "zizmor --persona auditor --strict-collection --no-ignores --no-config ."
 
 [tasks.format]
 description = "API の Python のファイルを整形し、import を並べ替える"
@@ -156,9 +149,10 @@ cp -R web/dist/. api/src/api/static/
 """
 
 [tasks.pre-commit]
-description = "commit 時の hook を、no-commit-to-branch を除いて git が追跡する全ファイルに実行する (CI の prek job の Run prek step と同じ検査)。整形する hook はファイルを書き換える"
-# no-commit-to-branch は commit 先のブランチを見る hook で、検証には関係しない。main を checkout したままでも検証できるよう外す。
-run = "SKIP=no-commit-to-branch prek run --all-files"
+description = "全ファイルに pre-commit の hook を実行する (CI の prek job のうち online の検査を除く部分)"
+# no-commit-to-branch は検証ではないので、main を checkout したままでも検証できるよう外す。
+# SKIP= の環境変数ではなく option で外すのは、Windows の cmd で動かないため
+run = "prek run --all-files --skip no-commit-to-branch"
 
 [tasks.build-image]
 description = "Docker イメージ deco-be85-api:latest を build する"
@@ -234,16 +228,6 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
 done
 """
 
-[tasks.commitlint]
-description = "commit message を Conventional Commits で検査する。commit-msg の hook が message のファイルを --edit <file> で渡して実行する"
-# 依存は tools/commitlint/pnpm-lock.yaml で固定し、web と同じく公開から 7 日未満の版を入れない (tools/commitlint/pnpm-workspace.yaml)。
-# ブランチの切り替えで lockfile が変わっても古い依存で検査しないよう、毎回 lockfile と揃える。
-# --cwd: hook が渡す message のパスと --config は、リポジトリのルートからの相対パスで解決する。
-run = [
-  "pnpm --dir tools/commitlint install --frozen-lockfile --silent",
-  "pnpm --dir tools/commitlint exec commitlint --cwd ../.. --config tools/commitlint/commitlint.config.mjs",
-]
-
 [tasks.clean]
 description = "キャッシュと coverage の生成物を削除する"
 dir = "{{config_root}}/api"
@@ -253,18 +237,17 @@ run = [
 ]
 
 [tasks.docs]
-description = "README.md のタスク一覧を、mise.toml のタスクの定義から生成し直す。mise.toml か README.md を commit するときは hook が自動で実行する"
-# mise generate task-docs は mise.local.toml や mise.<env>.toml (MISE_ENV と、auto_env が有効なら OS 名で選ぶ) などの個人の設定のタスクも書き出すので、このリポジトリの設定ファイルは mise.toml だけを読ませる。
-run = "MISE_ENV= MISE_AUTO_ENV=0 MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml mise generate task-docs --inject --output README.md"
+description = "README.md のタスク一覧を mise.toml から生成し直す"
+run = "mise generate task-docs --inject --output README.md"
 
 [hooks]
-# uv sync で api/.venv を、pnpm install で web/node_modules を用意し、prek install で git hooks (pre-commit / pre-push / commit-msg / pre-merge-commit) を登録する。
-# --locked・--frozen-lockfile: CI (mise install --locked) でもこの hook が走るため、ここで uv.lock や pnpm-lock.yaml を
-# 書き換えてしまうと、後続の検査が pyproject.toml・package.json との不整合を検出できなくなる
+# uv sync で api/.venv を、pnpm install で web/node_modules を用意する。--locked・--frozen-lockfile: CI でもこの hook が走るので、
+# ここで lockfile を書き換えると、後続の検査が pyproject.toml・package.json との不整合を検出できなくなる。
+# CI では git hook を入れない。CI は prek を直接実行し、prek を入れない job では prek install が失敗して警告になる
 postinstall = """
 uv sync --locked --project api
 pnpm --dir web install --frozen-lockfile
-prek install
+[ -n "${CI:-}" ] || prek install
 """
 
 [env]
@@ -275,6 +258,11 @@ ASTRO_TELEMETRY_DISABLED = "1"
 
 [settings]
 lockfile = true
-# Renovate の minimumReleaseAge と揃え、mise が版を解決するとき (版を固定しない指定と mise lock --bump) に公開から 7 日未満の版を使わない。
-# exact version の指定には効かないので、[tools] の版の更新は Renovate の minimumReleaseAge が 7 日待つ。
+# 手元の mise use / mise upgrade 等がリモートの候補から版を選ぶとき、公開日を取得できる版のうち公開から 7 日未満のものを選ばない。
+# Renovate の更新の猶予は preset の minimumReleaseAge が担う
 minimum_release_age = "7d"
+
+# 手元でも CI の --locked と同じく mise.lock に無い版を拒否する。[settings] の locked はユーザーのグローバルな
+# tool にも効くので、このリポジトリの tool だけに効く tool_config に置く
+[tool_config]
+locked = true
