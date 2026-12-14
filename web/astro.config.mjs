@@ -4,14 +4,13 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
-  // ビルドした静的ファイルは、API と同じ origin の `/static/` の下で配信される (`api/src/main.py` の mount)。
+  // ビルドした静的ファイルは、API と同じ origin の `/static/` の下で配信される (`api/src/main.py` の `/static` の mount)。
   base: "/static",
   // astro dev は、文書で案内する URL (http://127.0.0.1:4321/static/) で開けるよう、IPv4 の loopback で待ち受ける。
   // 既定の localhost は、IPv6 を優先する環境で ::1 だけを待ち受ける。
   // astro dev が返す HTML にも、API サーバーと同じく操作画面を別の origin のページに埋め込ませないヘッダーを付ける。
   server: { host: "127.0.0.1", headers: { "Content-Security-Policy": "frame-ancestors 'none'" } },
-  // Astro がビルド時にインラインの script と style の hash を計算して、各ページの <meta http-equiv> に出す。
-  // meta では frame-ancestors を指定できないので、それは API が静的ファイルの応答ヘッダに付ける (`api/src/api/web.py`)。
+  // Astro がビルド時に、インラインの script と style の hash を計算して、各ページの <meta http-equiv> に出す。
   security: {
     csp: {
       directives: [
@@ -22,7 +21,7 @@ export default defineConfig({
       ],
     },
   },
-  // markdown を使わない。既定の Shiki のコードの色付けはインラインの style を出し、CSP と両立しない (ビルドが警告する)。
+  // Markdown を使わない。既定のコードの色付け (Shiki) はインラインの style を出し、CSP と合わないとビルドが警告する。
   markdown: { syntaxHighlight: false },
   integrations: [react()],
   vite: {

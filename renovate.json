@@ -8,9 +8,6 @@
   "lockFileMaintenance": {
     "enabled": true
   },
-  "pre-commit": {
-    "enabled": true
-  },
   "pyenv": {
     "description": "api/.python-version の Python の minor は、依存とツールの対応を確かめてから手で上げる",
     "enabled": false
@@ -48,7 +45,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "PR の乱立を防ぐため、major 以外の版の更新 (node・pnpm を含む) を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は PR を作った回の次の実行で merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
+      "description": "PR の乱立を防ぐため、major 以外の版の更新 (node・pnpm を含む) を manager を問わず 1 つの PR にまとめ、Renovate が全 status check の成功を確かめて自動で merge する (GitHub の auto-merge は required status check が無いと CI を待たずに merge するので platformAutomerge: false)。Renovate は CI の結果を PR を作った回より後の実行で確かめて merge するので、schedule の外でも PR を更新して merge できるよう updateNotScheduled を有効にする",
       "matchUpdateTypes": [
         "minor",
         "patch"
@@ -88,7 +85,7 @@
       "updateNotScheduled": false
     },
     {
-      "description": "GitHub の tag で版を判定する更新 (workflow の action、pre-commit の hook、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる (上の GHCR・GCR と同じく schedule の外では更新しない)",
+      "description": "GitHub の tag で版を判定する更新 (workflow の action、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる (上の GHCR・GCR と同じく schedule の外では更新しない)",
       "matchDatasources": [
         "github-tags"
       ],
