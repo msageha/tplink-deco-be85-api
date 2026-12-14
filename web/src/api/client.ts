@@ -1,11 +1,5 @@
 import { isRecord } from "@/lib/record";
 
-interface FetchResult<T> {
-  data?: T;
-  error?: unknown;
-  response: Response;
-}
-
 function describeError(error: unknown, response: Response): string {
   const detail =
     typeof error === "object" && error !== null && "detail" in error ? error.detail : undefined;
@@ -29,18 +23,6 @@ function describeValidationError(item: { msg: unknown; loc?: unknown }): string 
   return loc ? `${loc}: ${String(item.msg)}` : String(item.msg);
 }
 
-/** API の応答の本文を返す。失敗した応答は ApiError にする */
-function unwrap<T>({ data, error, response }: FetchResult<T>): T {
-  if (!response.ok || error !== undefined || data === undefined) {
-    const routerErrorCode = isRecord(error) ? error["error_code"] : undefined;
-    throw new ApiError(describeError(error, response), {
-      status: response.status,
-      routerErrorCode,
-    });
-  }
-  return data;
-}
-
 /** API が失敗を返した応答。message は API の detail を読める形にしたもの */
 export class ApiError extends Error {
   readonly status: number;
@@ -49,13 +31,9 @@ export class ApiError extends Error {
 
   constructor(
     message: string,
-    {
-      status,
-      routerErrorCode,
-      cause,
-    }: { status: number; routerErrorCode: unknown; cause?: unknown },
+    { status, routerErrorCode }: { status: number; routerErrorCode: unknown },
   ) {
-    super(message, { cause });
+    super(message);
     this.name = "ApiError";
     this.status = status;
     this.routerErrorCode = routerErrorCode;
@@ -63,10 +41,34 @@ export class ApiError extends Error {
 }
 
 /**
- * 型の無い呼び出し。OpenAPI から実行時に組み立てた操作 (上級者向けの画面) に使う。
- * 本文が JSON でない応答と、成功の status で本文が空の応答は ApiError にする。
+ * orval が生成する API の関数 (`generated.ts`) が要求を送る fetch。画面は API と同じ origin から配信されるので、相対パスで呼ぶ。
+ * 成功の応答の本文を返し、失敗の応答と、成功の status で本文が空の応答は ApiError にする。成功の status で本文が JSON で
+ * ないときは、JSON.parse の SyntaxError をそのまま投げる。
  */
-export async function callApi({
+export async function fetcher<T>(url: string, init: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const text = await response.text();
+  if (response.ok && text !== "") {
+    // 本文の形は API の OpenAPI から生成した呼び出し側の型 (T) に従う。
+    return JSON.parse(text) as T;
+  }
+  // 失敗の応答の本文が JSON でないとき (API との間の proxy が返す応答など) は、status だけから ApiError を作る。
+  let error: unknown;
+  try {
+    error = text === "" ? undefined : JSON.parse(text);
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError)) {
+      throw cause;
+    }
+  }
+  throw new ApiError(describeError(error, response), {
+    status: response.status,
+    routerErrorCode: isRecord(error) ? error["error_code"] : undefined,
+  });
+}
+
+/** 型の無い呼び出し。OpenAPI から実行時に組み立てた操作 (上級者向けの画面) に使う。 */
+export function callApi({
   method,
   path,
   query,
@@ -80,7 +82,7 @@ export async function callApi({
   signal?: AbortSignal | undefined;
 }): Promise<unknown> {
   const search = query.size > 0 ? `?${query}` : "";
-  const response = await fetch(`${path}${search}`, {
+  return fetcher(`${path}${search}`, {
     method,
     signal: signal ?? null,
     ...(body !== undefined && {
@@ -88,42 +90,4 @@ export async function callApi({
       body: JSON.stringify(body),
     }),
   });
-  const text = await response.text();
-  let parsed: unknown;
-  try {
-    parsed = text === "" ? undefined : JSON.parse(text);
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) {
-      throw error;
-    }
-    throw new ApiError(`${response.status}: the response is not JSON`, {
-      status: response.status,
-      routerErrorCode: undefined,
-      cause: error,
-    });
-  }
-  return response.ok ? unwrap({ data: parsed, response }) : unwrap({ error: parsed, response });
-}
-
-/**
- * orval が生成する API の関数 (`generated.ts`) が要求を送る fetch。画面は API と同じ origin から配信されるので、相対パスで呼ぶ。
- * 成功の応答の本文を返し、失敗の応答と、成功の status で本文が空の応答は ApiError にする。失敗の応答の本文が JSON でない
- * とき (API との間の proxy が返す応答など) は、status だけから ApiError を作る。
- */
-export async function fetcher<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  const text = await response.text();
-  if (response.ok) {
-    // 本文の形は API の OpenAPI から生成した呼び出し側の型 (T) に従う。
-    return unwrap(text === "" ? { response } : { data: JSON.parse(text) as T, response });
-  }
-  let error: unknown = text;
-  try {
-    error = JSON.parse(text);
-  } catch (cause) {
-    if (!(cause instanceof SyntaxError)) {
-      throw cause;
-    }
-  }
-  return unwrap({ error, response });
 }

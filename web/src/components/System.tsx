@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
 
 import {
-  devicesApiDevicesGet,
   type FirmwareStatus,
-  rebootApiRebootPost,
-  systemFirmwareApiSystemFirmwareGet,
-  systemLogApiSystemLogPost,
+  getDevices,
+  getSystemFirmware,
+  postReboot,
+  postSystemLog,
 } from "@/api/generated";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
@@ -19,7 +19,7 @@ import { isRecord } from "@/lib/record";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
 function loadDevices(signal: AbortSignal) {
-  return devicesApiDevicesGet({ signal });
+  return getDevices({ signal });
 }
 
 function Reboot() {
@@ -32,7 +32,7 @@ function Reboot() {
       description: `${target}を再起動します。再起動が終わるまで (数分)、Deco につながる機器はインターネットにつながりません。`,
       confirmLabel: "再起動する",
       destructive: true,
-      send: () => rebootApiRebootPost({ confirm: true, macs }),
+      send: () => postReboot({ confirm: true, macs }),
     });
   }
 
@@ -134,7 +134,7 @@ function Firmware() {
   // TP-Link cloud への問い合わせに数秒かかるので、開いたときには呼ばず、ボタンで確かめる。
   function run() {
     setCheck({ status: "loading" });
-    systemFirmwareApiSystemFirmwareGet().then(
+    getSystemFirmware().then(
       (data) => setCheck({ status: "ok", data }),
       (error: unknown) => setCheck({ status: "error", problem: describeProblem(error) }),
     );
@@ -195,8 +195,7 @@ function readLogPage(page: Record<string, unknown>): { lines: string[]; pageCoun
 function SystemLog() {
   const [index, setIndex] = useState(0);
   const load = useCallback(
-    async (signal: AbortSignal) =>
-      readLogPage(await systemLogApiSystemLogPost({ index }, { signal })),
+    async (signal: AbortSignal) => readLogPage(await postSystemLog({ index }, { signal })),
     [index],
   );
   const { state, reload } = useLoad(load);

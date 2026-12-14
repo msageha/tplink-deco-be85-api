@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 
-import {
-  type DashboardSummary,
-  type DecoNode,
-  dashboardApiDashboardGet,
-  healthApiHealthGet,
-} from "@/api/generated";
+import { type DashboardSummary, type DecoNode, getDashboard, getHealth } from "@/api/generated";
 import { Details } from "@/components/Details";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
@@ -25,10 +20,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 async function loadDashboard(signal: AbortSignal) {
-  const [health, summary] = await Promise.all([
-    healthApiHealthGet({ signal }),
-    dashboardApiDashboardGet({ signal }),
-  ]);
+  const [health, summary] = await Promise.all([getHealth({ signal }), getDashboard({ signal })]);
   return { health, summary };
 }
 

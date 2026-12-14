@@ -1,13 +1,13 @@
 import { type SubmitEvent, useRef, useState } from "react";
 
 import {
+  getWireless,
+  postWireless,
+  postWirelessConfig,
   type WifiBand,
   type WifiBandConfig,
   type WifiNetwork,
   type WifiNetworkConfig,
-  wirelessConfigApiWirelessConfigPost,
-  wirelessGetApiWirelessGet,
-  wirelessToggleApiWirelessPost,
 } from "@/api/generated";
 import { EnableSwitch } from "@/components/EnableSwitch";
 import { LoadView } from "@/components/LoadView";
@@ -63,7 +63,7 @@ const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
 
 function loadWireless(signal: AbortSignal) {
-  return wirelessGetApiWirelessGet({ signal });
+  return getWireless({ signal });
 }
 
 function BandCard({
@@ -140,7 +140,7 @@ function NetworkSettings({
       }`,
       confirmLabel: `${action}にする`,
       destructive: currentlyEnabled,
-      send: () => wirelessToggleApiWirelessPost({ band, network, enable: !currentlyEnabled }),
+      send: () => postWireless({ band, network, enable: !currentlyEnabled }),
     });
   }
 
@@ -179,7 +179,7 @@ function NetworkSettings({
       destructive: false,
       // 自動更新や書き込み後の読み直しはフォームを残すので、送れたときに閉じる。
       send: async () => {
-        const updated = await wirelessConfigApiWirelessConfigPost({ band, network, settings });
+        const updated = await postWirelessConfig({ band, network, settings });
         closeEdit();
         return updated;
       },

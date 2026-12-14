@@ -1,10 +1,6 @@
 import { useState } from "react";
 
-import {
-  type ClientDevice,
-  clientsApiClientsGet,
-  clientsBlockedApiClientsBlockedGet,
-} from "@/api/generated";
+import { type ClientDevice, getClients, getClientsBlocked } from "@/api/generated";
 import { type Column, DataList } from "@/components/DataList";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
@@ -38,11 +34,11 @@ const CLIENT_TYPE_LABELS: Record<string, string> = {
 
 // 2 つの一覧は別の API なので別に読み、片方の失敗でもう片方を隠さない。
 function loadClients(signal: AbortSignal) {
-  return clientsApiClientsGet(undefined, { signal });
+  return getClients(undefined, { signal });
 }
 
 function loadBlockedClients(signal: AbortSignal) {
-  return clientsBlockedApiClientsBlockedGet({ signal });
+  return getClientsBlocked({ signal });
 }
 
 function matches(client: ClientDevice, query: string): boolean {
