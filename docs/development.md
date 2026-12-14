@@ -107,7 +107,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   `pedantic` profile で、warn・info の所見も失敗にし、ignore コメントと設定ファイルによる除外を効かせません。
   `run:` スクリプトの検査に [shellcheck](https://github.com/koalaman/shellcheck) を使い、ローカルと CI で結果が変わらないように mise で pin しています。
 - [hadolint](https://github.com/hadolint/hadolint): `Dockerfile` の静的検査 (`hadolint` hook)。`.hadolint.yaml` で
-  style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / ghcr.io / gcr.io に限り、
+  style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / gcr.io に限り、
   OCI label (`org.opencontainers.image.source` / `licenses`) を必須にしています。Dockerfile 内の
   `# hadolint ignore=` は無効にしているので、除外が要るときは `.hadolint.yaml` の `ignored` に書きます。
 - [typos](https://github.com/crate-ci/typos): 英単語の typo 検査 (`typos` hook)。`typos.toml` で綴りを米国英語に
@@ -146,15 +146,15 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
   なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
 - `web/package.json` の依存と `web/pnpm-lock.yaml`、`tools/commitlint/package.json` の依存と `tools/commitlint/pnpm-lock.yaml` の更新。
-- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と、`jdx/mise-action` の mise の `version`。
+- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と runner (matrix の値を含む)、`jdx/mise-action` の mise の `version` (`Dockerfile` の mise の image と同じ版にする)。
 - `dprint.json` の plugin URL と checksum (`customManagers`)。
-- `Dockerfile` のベースイメージ。mise と uv は tag (版) と digest、distroless は `nonroot` tag の digest を更新します。
-  web UI の stage は node・pnpm を `mise.lock` から入れるので、手元・CI・Docker の node・pnpm は `mise.toml` の更新で揃って上がります。
+- `Dockerfile` のベースイメージ。mise は tag (版) と digest、distroless は `nonroot` tag の digest を更新します。
+  web UI と API の stage は node・pnpm・uv を `mise.lock` から入れるので、手元・CI・Docker の node・pnpm・uv は `mise.toml` の更新で揃って上がります。
   - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
     上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
-  - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GHCR・GCR のこの 2 つは `minimumReleaseAge` を
-    判定できません。この 2 つは、公開日時が無くても 7 日の猶予期間を置かずに更新を出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
-  - この 2 つは、版の更新も人手でレビューする PR に入れ、自動マージしません。
+  - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GCR の distroless は `minimumReleaseAge` を
+    判定できません。distroless は、公開日時が無くても 7 日の猶予期間を置かずに更新を出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
+  - distroless は、版の更新も人手でレビューする PR に入れ、自動マージしません。
 
 次は Renovate の対象外で、手で書き換えます。
 
@@ -162,11 +162,11 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GHCR・GCR のベースイメージ・workflow の action・jactionlint の版の更新) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含み、workflow の action・jactionlint を除く) は 1 つの PR に
+更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GCR のベースイメージ・workflow の action・jactionlint の版の更新) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含み、workflow の action・jactionlint を除く) は 1 つの PR に
 集約し、`minimumReleaseAge` (7 日) 経過後、Renovate が全 status check の成功を確かめて自動マージします
 (`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は CI の結果を PR を作った回より後の実行で確かめて merge するので、自動マージする PR は
 この時間帯の外でも更新・merge します。版の変わらない digest の更新は、tag を別の commit や image に
-付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるので、参照を新しく固定する pin と、GHCR・GCR のベースイメージの版の更新とともに
+付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるので、参照を新しく固定する pin と、GCR のベースイメージの版の更新とともに
 別の 1 つの PR にまとめ、人手でレビューします。workflow の action と mise の aqua backend のツール (jactionlint) は、Renovate が GitHub の tag で版を判定し、release も annotated tag も無い tag では tag が指す commit の日時を公開日時とみなします。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新もこの PR に入れます。
 major は個別 PR で人手レビューします。lock file maintenance の PR も CI が通れば自動マージします。7 日の猶予は
 `api/pyproject.toml` の `exclude-newer` と、web と `tools/commitlint` の `pnpm-workspace.yaml` の `minimumReleaseAge` が守ります。

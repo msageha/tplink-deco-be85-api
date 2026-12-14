@@ -11,6 +11,5 @@ label-schema:
   org.opencontainers.image.licenses: spdx
 trustedRegistries:
   - docker.io
-  - ghcr.io
   # distroless のベースイメージ
   - gcr.io
