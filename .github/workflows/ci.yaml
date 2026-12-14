@@ -46,7 +46,6 @@ jobs:
 
       # prek の zizmor hook は token が無く offline audit だけになるので、online audit
       # (impostor-commit・known-vulnerable-actions 等) を含めてここで実行する。
-      # prek が .pre-commit-config.yaml の hook repo を取得・実行する前に、その参照を監査する。
       # token は他の hook に渡さないよう、この step だけに渡す
       - name: Run zizmor with online audits
         run: mise run zizmor

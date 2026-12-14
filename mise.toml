@@ -174,6 +174,7 @@ depends = ["build-image"]
 # /api/health と web UI は Deco に接続しないので、ダミーの設定で起動できる。host 側の port は空きを Docker に選ばせ、開発サーバーと衝突させない。
 run = """
 body=$(mktemp)
+trap 'rm -f "$body"' EXIT
 container=$(docker create --read-only --cap-drop ALL --security-opt no-new-privileges \\
   -p 127.0.0.1::8000 -e PASSWORD=dummy -e TPLINK_EMAIL=dummy@example.com -e DECO_HOST=http://192.0.2.1 \\
   deco-be85-api:latest)
@@ -196,9 +197,10 @@ if [ "$redirect" != "307 $base/static/" ]; then
   exit 1
 fi
 for page in /static/ /static/clients/ /static/operations/ /static/system/ /static/wireless/; do
-  if ! status=$(curl -sS -o "$body" -w '%{http_code}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
-    || [ "$status" != 200 ]; then
-    echo "GET $page failed (status: $status)" >&2
+  # ページからルーターを操作できるので、別のサイトのページへの埋め込みを禁じるヘッダも見る
+  if ! response=$(curl -sS -o "$body" -w '%{http_code} %header{content-security-policy}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
+    || [ "$response" != "200 frame-ancestors 'none'" ]; then
+    echo "GET $page failed (status and Content-Security-Policy: $response)" >&2
     exit 1
   fi
   assets=$(grep -oE '/static/_astro/[^"]+[.](js|css)' "$body" | sort -u)
@@ -220,7 +222,7 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
       fi
       # build した JavaScript は、同じディレクトリのファイルを "./<name>.js" で import する
       case "$asset" in
-        *.js) imported="$imported $(grep -oE '"[.]/[^"]+[.]js"' "$body" | tr -d '"' | sed 's#^[.]/#/static/_astro/#' | tr '\n' ' ')" ;;
+        *.js) imported="$imported $(grep -oE '"[.]/[^"]+[.]js"' "$body" | tr -d '"' | sed "s#^[.]/#${asset%/*}/#" | tr '\n' ' ')" ;;
       esac
     done
     assets=$imported
