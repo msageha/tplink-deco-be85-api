@@ -24,4 +24,4 @@ export const getStaticPaths = (() =>
     props: { body },
   }))) satisfies GetStaticPaths;
 
-export const GET: APIRoute = ({ props }) => new Response(props["body"]);
+export const GET: APIRoute<{ body: string }> = ({ props }) => new Response(props.body);
