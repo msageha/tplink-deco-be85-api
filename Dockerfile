@@ -3,7 +3,7 @@
 # node・pnpm・uv は、手元と CI と同じく mise.lock の版と配布物 (checksum で検証する) を mise で入れる。
 # 各ツールの公式 image を使うと、Renovate が image の tag を mise.toml と別に選び (registry ごとに公開日時の取り方が
 # 違い、7 日の猶予の起点がずれる)、版が食い違う。
-# mise 本体の版は、Renovate が ci.yaml の jdx/mise-action の version もこの image の tag から選んで揃える (renovate.json)。
+# mise 本体の版は、Renovate が ci.yaml の MISE_VERSION もこの image の tag から選んで揃える (renovate.json)。
 # 共通の stage から FROM すると、hadolint がその stage を最終の image とみなして LABEL を求めるので、stage ごとに書く。
 FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS web
 
@@ -39,7 +39,7 @@ RUN mise trust && mise install
 # runner で使わないもの (tcl/tk・terminfo・pip 等と、python3.14 が static link しているので不要な libpython の
 # 共有ライブラリ) を消す。インストール先は版と arch を名前に含むので glob で探す (cpython-3.14-linux-* は同じ実体への
 # symlink)。削除はサイズのためだけなので、配布物から対象が無くなっても build を止めない (-f)。
-RUN mise exec -- uv python install \
+RUN mise exec -- uv python install --no-bin \
  && for p in /python/cpython-3.*.*-linux-*; do \
       test -d "$p" && rm -rf -- "$p"/include "$p"/share "$p"/lib/libpython*.so* "$p"/lib/pkgconfig \
         "$p"/lib/*tcl* "$p"/lib/tk* "$p"/lib/thread* \
