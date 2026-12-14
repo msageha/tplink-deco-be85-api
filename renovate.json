@@ -127,12 +127,12 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "workflow の GitHub-hosted runner (runs-on と matrix の runner の ubuntu-<版> と ubuntu-<版>-arm) を、x64 と arm64 で同じ版にそろえて更新する。版は arm64 の runner の release から選ぶ。arm64 の runner は x64 より後に GA になることがあり、x64 だけが先に上がるのを防ぐため。-arm は置き換えの対象 (currentValue) に含めず残す",
+      "description": "workflow の GitHub-hosted runner (runs-on と matrix の runner の ubuntu-<版> と ubuntu-<版>-arm) を、x64 と arm64 で同じ版にそろえて更新する。版は arm64 の runner の release から選ぶ。arm64 の runner は x64 より後に GA になることがあり、x64 だけが先に上がるのを防ぐため。-arm は置き換えの対象 (currentValue) に含めず残す。値を引用符で囲んでも拾う",
       "managerFilePatterns": [
         "/^\\.github/workflows/[^/]+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "(?:runs-on|runner): ubuntu-(?<currentValue>\\d+\\.\\d+)"
+        "\\s(?:runs-on|runner): [\"']?ubuntu-(?<currentValue>\\d+\\.\\d+)"
       ],
       "depNameTemplate": "ubuntu",
       "datasourceTemplate": "github-runners",
@@ -141,12 +141,12 @@
     },
     {
       "customType": "regex",
-      "description": "jdx/mise-action の version (CI の mise 本体の版) を、Dockerfile の jdxcode/mise の image と同じ -debian の tag から選び、image の tag と同じ PR で同じ版に更新する (github-actions manager はこの入力を更新しない)",
+      "description": "jdx/mise-action の version (CI の mise 本体の版) を、Dockerfile の jdxcode/mise の image と同じ -debian の tag から選び、image の tag と同じ PR で同じ版に更新する (github-actions manager はこの入力を更新しない)。with: の中で version より前に別の入力やコメントがあっても、値を引用符で囲んでも拾う",
       "managerFilePatterns": [
         "/^\\.github/workflows/[^/]+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "uses: jdx/mise-action@[0-9a-f]{40}[^\\n]*\\n\\s+with:\\n\\s+version: (?<currentValue>\\S+)"
+        "uses: jdx/mise-action@[0-9a-f]{40}[^\\n]*\\n\\s+with:\\n(?:\\s+(?:#|[\\w-]+: )[^\\n]*\\n)*?\\s+version: [\"']?(?<currentValue>[^\\s\"']+)"
       ],
       "depNameTemplate": "jdxcode/mise",
       "datasourceTemplate": "docker",

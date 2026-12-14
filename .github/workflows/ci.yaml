@@ -26,8 +26,11 @@ env:
 
 # job の name がそのまま required status check の名前になる (docs/development.md「GitHub リポジトリ設定」参照)。
 # runner は ubuntu-latest のような alias にしない。GitHub が alias の指す image を移すと、このリポジトリの変更なしに壊れうる。
-# 同じ理由で、mise-action が入れる mise の版も version で固定する (Renovate が更新する)。sha256 は指定しない。指定すると action が
-# 署名付きの checksum による検証を省き、arch ごとに違う値を image job の matrix で持ち分ける必要も出る。
+# 同じ理由で、mise-action が入れる mise の版も version で固定する (Renovate が Dockerfile の mise の image と同じ版に更新する)。
+# sha256 は指定しない。指定すると action が署名付きの checksum による検証を省き、arch ごとに違う値を image job の matrix で
+# 持ち分ける必要も出る。
+# runner の版は、renovate.json の customManagers が runs-on: と runner: の値から拾い、x64 と arm64 で同じ版にそろえて更新する
+# (ほかの key に書いた runner は更新されない)。
 jobs:
   prek:
     name: prek
@@ -116,7 +119,6 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      # runner は、runs-on のものも含めて renovate.json の customManagers が x64 と arm64 で同じ版にそろえて更新する。
       matrix:
         include:
           - arch: amd64
