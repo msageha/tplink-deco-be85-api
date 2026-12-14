@@ -1,4 +1,4 @@
-# 公開から 7 日 (10080 分) 経っていないバージョンは、推移的依存も含めて入れない。日数は renovate.json の minimumReleaseAge にそろえる。
+# 公開から 7 日 (10080 分) 経っていないバージョンは、推移的依存も含めて入れない。日数は Renovate の preset の minimumReleaseAge (7 日) にそろえる。
 minimumReleaseAge: 10080
 
 # 公開元の証明 (trusted publishing・provenance) が前のバージョンより弱くなったバージョンは入れない。乗っ取られたパッケージの公開でよく起きる。

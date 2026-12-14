@@ -83,29 +83,28 @@ mise run lint                            # ruff check + ruff format --check + li
 mise run format-web                      # web/ の biome による整形
 mise run lint-web                        # web/ の astro check + biome check
 mise run test                            # coverage run -m pytest (並列) + report (オフライン。実機には触れません)
-mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の Run prek step と同じ)
-mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシークレットスキャン (CI の gitleaks job と同じ)
+mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の prek job のうち online の検査を除く部分)
+mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシークレットスキャン (CI の gitleaks / gitleaks job と同じ)
 ```
 
 - [prek](https://github.com/j178/prek): pre-commit hook の実行基盤。hooks は `.pre-commit-config.yaml` で定義します。
   Python のファイルや設定が変わったとき、commit 時に `ruff-isort` / `ruff-format` hook が commit するファイルの
-  import を並べ替えて整形し (未追跡のファイルは書き換えません)、`lint` hook が `mise run lint` を、push 時に `lint` hook と
-  `test` hook が `mise run lint` / `mise run test` を実行するので、手元の `mise run` と同じ検査になります。hook は push する commit ではなく作業ツリーを検査する手元の事前検査で、push した変更の
-  最終的な判定は PR の CI が行います。ファイルを書き換える hook (整形・README のタスク一覧の同期等) は commit 時だけに
-  実行し、push 時は検査だけを行います (作業ツリーの次の作業のファイルを書き換えないため)。
+  import を並べ替えて整形し (未追跡のファイルは書き換えません)、`lint` hook が `mise run lint` を実行します。push 時には `test` hook が
+  `mise run test` を実行します。hook は push する commit ではなく作業ツリーを検査する手元の事前検査で、push した変更の
+  最終的な判定は PR の CI が行います。
   `web/` の変更では、commit 時に `format-web` hook が commit するファイルを biome で整形し、`lint-web` hook が `mise run lint-web` を実行します
   (web の型は API の OpenAPI から作るので、`api/src/` の変更でも `lint-web` を実行します)。
   ruff / ty / import-linter は `uv run --locked` で動かし、バージョンは `api/uv.lock` に一元化しています。
-  main への commit と、競合の無い merge commit (pre-merge-commit) は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
+  main への commit は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
   検証用の `mise run pre-commit` では実行しません (main を checkout したままでも検証できるようにするため)。
 - [import-linter](https://import-linter.readthedocs.io/): `api/pyproject.toml` の `[tool.importlinter]` の契約で、
   `deco` が `api`・`main`・`settings` に、`api` が `main` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
   (fastapi・Crypto・requests) を直接 import できるモジュールと、`api`・`deco` が pydantic_settings を import しないことを検査します (`mise run lint` の中で実行)。
   `api/src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
 - [dprint](https://dprint.dev/): json / markdown / toml / yaml / Dockerfile のフォーマッタ (`dprint-fmt` hook)。
-  plugin の WASM URL は `dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `pnpm-lock.yaml` は対象外。
-- [jactionlint](https://github.com/jdx/jactionlint): workflow の静的検査 (`jactionlint` hook)。全規則を有効にする
-  `pedantic` profile で、warn・info の所見も失敗にし、ignore コメントと設定ファイルによる除外を効かせません。
+  plugin の WASM URL は `.config/dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `pnpm-lock.yaml` は対象外。
+- [jactionlint](https://github.com/jdx/jactionlint): workflow の静的検査 (`jactionlint` hook)。設定は `.github/jactionlint.yaml` で、全規則を有効にする
+  `pedantic` profile で warn・info の所見も失敗にし、使える action と required checks の job 名も検査します。
   `run:` スクリプトの検査に [shellcheck](https://github.com/koalaman/shellcheck) を使い、ローカルと CI で結果が変わらないように mise で pin しています。
 - [hadolint](https://github.com/hadolint/hadolint): `Dockerfile` の静的検査 (`hadolint` hook)。`.hadolint.yaml` で
   style を含む全 severity を失敗にし、ベースイメージの registry を docker.io / gcr.io に限り、
@@ -114,20 +113,15 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - [typos](https://github.com/crate-ci/typos): 英単語の typo 検査 (`typos` hook)。`typos.toml` で綴りを米国英語に
   統一し、生成物の `uv.lock` / `mise.lock` / `pnpm-lock.yaml` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
   で単語ごとに、外部ツールの option 名のように綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごとに除外します。`[files] extend-exclude` でファイルごと外すのは、生成物のように中身を直せないファイルだけです。
-- [zizmor](https://docs.zizmor.sh/): workflow と `.pre-commit-config.yaml` のセキュリティ監査。`zizmor` hook と
-  `mise run zizmor` が同じ設定で実行し、false positive になりうるものを含む全 finding と、解析できない入力を
-  失敗にします。GitHub API を使う online audit (impostor-commit 等) は、環境変数 `ZIZMOR_GITHUB_TOKEN` /
-  `GH_TOKEN` / `GITHUB_TOKEN` のどれかに token があるときだけ走ります。token が無いと offline の audit だけで
-  成功するため、CI の `prek` job は prek の前に token を渡した専用 step で実行します。ローカルで CI と同じ範囲を
-  監査するには、`gh` にログインした状態で `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise run zizmor` を実行します。
-  出力に `running in offline mode` の warning が出たら token が渡っておらず、online audit は走っていません。
-  ignore コメントと設定ファイルによる除外を効かせないので (`--no-ignores --no-config`)、指摘は workflow を直して解消します。
+- [zizmor](https://docs.zizmor.sh/): workflow と `.pre-commit-config.yaml` のセキュリティ監査 (`zizmor` hook)。false positive になりうるものを含む全 finding と、
+  解析できない入力を失敗にします。hook は offline の audit だけを行い、GitHub API を使う online audit (impostor-commit 等) は CI の `prek` job が
+  token を渡して実行します。手元で CI と同じ範囲を監査するには `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise exec zizmor -- zizmor --persona auditor --strict-collection .` を実行します。
 - [gitleaks](https://github.com/gitleaks/gitleaks): シークレットスキャン。pre-commit hook (`gitleaks` hook) が
-  staged 差分を、CI の `gitleaks` job がコミット履歴全体を対象にします。
+  staged 差分を、CI の `gitleaks / gitleaks` job がコミット履歴全体を対象にします。
 - [commitlint](https://commitlint.js.org/): commit message を
   [Conventional Commits](https://www.conventionalcommits.org/) で検査する commit-msg hook (`commitlint` hook)。
-  hook は `mise run commitlint` を呼び、依存は `tools/commitlint/pnpm-lock.yaml` で推移的な依存まで固定し、`tools/commitlint/pnpm-workspace.yaml` で web と同じく
-  公開から 7 日未満の版を入れません。ルールは `tools/commitlint/commitlint.config.mjs`。CI の `prek` job が、依存と設定を `mise run commitlint --print-config` で確かめます。
+  prek が hook の `language: node` の隔離環境に commitlint を入れ (npm の `min-release-age` で公開から 7 日未満の版を入れない)、
+  ルールは `.config/commitlint.config.mjs` です。CI の `pr-title / pr-title` job が、PR タイトル (squash merge の commit title) を同じ規則で検査します。
 - [fnox](https://fnox.jdx.dev/): secret manager。`PASSWORD` を age で暗号化して `fnox.toml` に持ちます。`[daemon]` は解決済みの secret をメモリに
   キャッシュする daemon を有効化し、`idle_timeout` (12h) 無操作で終了させる設定です。
 
@@ -141,80 +135,62 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 ## 依存関係の更新 (Renovate)
 
-`renovate.json` で以下を Renovate に任せています。
+`.github/renovate.json` は [msageha/.github の preset](https://github.com/msageha/.github/blob/main/renovate-preset.json) を版を固定して参照し、このリポジトリ固有の設定だけを足しています。共通の挙動 (PR を作る時間帯・公開から 7 日の猶予・自動 merge の範囲) は [msageha/.github の README](https://github.com/msageha/.github#renovate-preset) にあります。
 
-- `api/pyproject.toml` の依存バージョンと `api/uv.lock` の更新、`api/uv.lock` の週次再解決 (`lockFileMaintenance`)。
-- `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
-  なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
-- `web/package.json` の依存と `web/pnpm-lock.yaml`、`tools/commitlint/package.json` の依存と `tools/commitlint/pnpm-lock.yaml` の更新。
-- workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と runner (matrix の値を含む)、CI の mise 本体の版 (`ci.yaml` の `MISE_VERSION`。`Dockerfile` の mise の image と同じ版にする)。
-- `dprint.json` の plugin URL と checksum (`customManagers`)。
-- `Dockerfile` のベースイメージ。mise は tag (版) と digest、distroless は `nonroot` tag の digest を更新します。
-  web UI と API の stage は node・pnpm・uv を `mise.lock` から入れるので、手元・CI・Docker の node・pnpm・uv は `mise.toml` の更新で揃って上がります。
-  - イメージの Python の patch version (と Python に同梱の OpenSSL 等) は uv の版で決まり、新しい Python の配布物を収録した uv の版に
-    上がったときに更新されます (uv の更新がいつも Python を変えるわけではありません)。
-  - Renovate の docker datasource が公開日時を取得できるのは Docker Hub だけで、GCR の distroless は `minimumReleaseAge` を
-    判定できません。distroless は、公開日時が無くても 7 日の猶予期間を置かずに更新を出します (`minimumReleaseAgeBehaviour: timestamp-optional`)。
-  - distroless は、版の更新も人手でレビューする PR に入れ、自動マージしません。
+更新の PR は毎週日曜 9 時から月曜 9 時 (Asia/Tokyo) に作られ、版の更新は公開から 7 日たってから PR になります。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含む) は 1 つの PR にまとめ、CI が通れば Renovate が自動で merge します (`platformAutomerge: false`。GitHub の auto-merge は使いません)。脆弱性の alert による更新は 7 日を待たずに PR になり、人手でレビューして merge します。major は個別の PR で人手でレビューします。
+
+このリポジトリで足している設定です。
+
+- `api/uv.lock` と `web/pnpm-lock.yaml` の間接依存の作り直し (`lockFileMaintenance`)。7 日の猶予は `api/pyproject.toml` の `exclude-newer` と `web/pnpm-workspace.yaml` の `minimumReleaseAge` が守り、CI が通れば自動で merge します。
+- 人手でレビューする PR (`non-major dependencies to review`) に分ける更新:
+  - 版の変わらない digest の更新と pin。tag を別の commit や image に付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるため。
+  - GCR のベースイメージ (distroless)。Renovate の docker datasource が公開日時を取得できず、7 日の猶予を置けないため。
+  - GitHub の tag で版を判定する更新 (workflow の action)。release も annotated tag も無い tag では tag が指す commit の日時を公開日時とみなし、古い commit に後から付けた tag が 7 日の猶予を満たしたとみなされるため。
+- workflow の runner (`ubuntu-<版>` と `ubuntu-<版>-arm`) を x64 と arm64 で同じ版にそろえて更新する `customManagers`。
+- `typescript` を 7 未満に留める (`astro check` が typescript 7 に対応していないため)。
 
 次は Renovate の対象外で、手で書き換えます。
 
-- Python の minor version (`api/.python-version`)。依存とツールが新しい minor に対応したのを確かめてから上げます
-  (`renovate.json` で pyenv manager を無効にしています)。
+- Python の minor version (`api/.python-version`)。依存とツールが新しい minor に対応したのを確かめてから上げます (pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
-
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GCR のベースイメージ・workflow の action・jactionlint の版の更新) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含み、workflow の action・jactionlint を除く) は 1 つの PR に
-集約し、`minimumReleaseAge` (7 日) 経過後、Renovate が全 status check の成功を確かめて自動マージします
-(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は CI の結果を PR を作った回より後の実行で確かめて merge するので、自動マージする PR は
-この時間帯の外でも更新・merge します。版の変わらない digest の更新は、tag を別の commit や image に
-付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるので、参照を新しく固定する pin と、GCR のベースイメージの版の更新とともに
-別の 1 つの PR にまとめ、人手でレビューします。workflow の action と mise の aqua backend のツール (jactionlint) は、Renovate が GitHub の tag で版を判定し、release も annotated tag も無い tag では tag が指す commit の日時を公開日時とみなします。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新もこの PR に入れます。
-major は個別 PR で人手レビューします。lock file maintenance の PR も CI が通れば自動マージします。7 日の猶予は
-`api/pyproject.toml` の `exclude-newer` と、web と `tools/commitlint` の `pnpm-workspace.yaml` の `minimumReleaseAge` が守ります。
 
 ## CI
 
-`.github/workflows/ci.yaml` は pull request 時に以下の job を並列実行します。job 名がそのまま
-required status check の名前になります。
+`.github/workflows/ci.yaml` と `pr-title.yaml` は pull request で次の job を並列に実行します。job の `name` が required status check の名前になり、[msageha/.github](https://github.com/msageha/.github) の reusable workflow を呼ぶ job は `<呼び出し側の job の name> / <本体の job の name>` になります。
 
-- `prek`: `mise.lock` 通りのツールで、まず online audit を含めた zizmor を token 付きで実行し、次に
-  `.pre-commit-config.yaml` の pre-commit stage の hook を `mise run pre-commit` で全追跡ファイルに対して実行します。
-  `lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
-  最後に `mise run commitlint --print-config` で、commitlint の依存が lockfile どおりに入り、設定を解決できるかを確かめます。
-- `gitleaks`: コミット履歴全体を対象にシークレットスキャンを行います。
+- `prek`: `mise run pre-commit` で全ファイルに commit 時の hook (commit message と `no-commit-to-branch` を除く) を実行し、zizmor と jactionlint を online の検査込みで実行します。`lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
+- `gitleaks / gitleaks`: コミット履歴全体のシークレットスキャン (`reusable-gitleaks.yaml`)。
+- `pr-title / pr-title`: PR タイトルと、squash merge で付く ` (#<番号>)` を足したタイトルを、`.config/commitlint.config.mjs` の規則で検査します (`reusable-pr-title.yaml`)。
 - `verify`: `mise run test` でテストを実行します。
-- `image (amd64)` / `image (arm64)`: 各 arch の runner で `mise run check-image` を実行し、Docker イメージを build して
-  read-only・capability なしで起動し、`/api/health` と web UI (`/static/`) が応答することを確かめます。
+- `image (amd64)` / `image (arm64)`: 各 arch の runner で `mise run check-image` を実行し、Docker イメージを build して read-only・capability なしで起動し、`/api/health` と web UI (`/static/`) が応答することを確かめます。
 
-main への push では実行しません (main は PR 必須で、変更は PR の CI で検証してから merge されます)。
-workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョンをコメントで併記します。
-CI は mise を `MISE_LOCKED=1` で動かすので、mise がツールを入れるとき、runner のプラットフォームの URL と checksum が `mise.lock` に無ければ (`mise.lock` を消した場合も含めて) 失敗します。CI が使う mise 本体の版は、`ci.yaml` の `env` の `MISE_VERSION` で固定し、各 job の `jdx/mise-action` の `version` に渡します (Renovate が更新する)。
+main への push では実行しません (main は PR 必須で、変更は PR の CI で検証してから merge されます)。workflow の外部依存 (`uses:`) は commit SHA で固定し、バージョンをコメントで併記します。CI が使う mise 本体の版は、各 job の `jdx/mise-action` の `version` (と reusable workflow の `mise-version`) で固定し、直前の `# renovate: depName=jdx/mise` を目印に Renovate が更新します。mise は `mise.toml` の `[tool_config] locked = true` により、`mise.lock` に無い版を入れません。
+
+`.github/workflows/claude.yaml` (`@claude` のメンションへの応答) と `claude-sweep.yaml` (週次の差分レビュー) は、リポジトリの secret `CLAUDE_CODE_OAUTH_TOKEN` を使います。`claude setup-token` で発行した token を `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo msageha/tplink-deco-be85-api` で設定します (token は発行から 1 年で失効します)。
 
 ## GitHub リポジトリ設定
 
-ファイルで管理できない設定です。リポジトリの管理者が最初に一度だけ実行します (ruleset の `POST` は新規作成なので、既存の ruleset を変えるときは GitHub の画面か ruleset の ID を指定した `PUT` で行う)。required status check には `ci.yaml` の job の `name` を書きます。
+ファイルで管理できない設定で、[dope-corp/template の README](https://github.com/dope-corp/template#github-リポジトリ設定) の設定に、このリポジトリの job を足したものです。リポジトリの管理者が最初に一度だけ実行します (ruleset の `POST` は新規作成なので、既存の ruleset を変えるときは GitHub の画面か ruleset の ID を指定した `PUT` で行う)。issue・PR の雛形と `SECURITY.md` は、PR の雛形と `SECURITY.md` をアカウントの既定 ([msageha/.github](https://github.com/msageha/.github)) から使い、issue の雛形はこのリポジトリの `.github/ISSUE_TEMPLATE/` に置いています。
 
-CI の job を足したり名前を変えたりしたら、ruleset の required status check を `ci.yaml` の job 名に追従させます。足した job は登録するまで必須になりません (Renovate の自動マージは、登録の有無によらず全 status check の成功を確かめます)。登録は、その job を足した PR で check が成功したのを見てから、その PR を merge する前に行います (GitHub は、直近 7 日にリポジトリで成功した check を required checks の条件にする)。名前を変えたときは旧名の check が報告されなくなり、merge が BLOCKED のままになります。
+CI の job を足したり名前を変えたりしたら、ruleset の required status check と `.github/jactionlint.yaml` の `required-checks` を job の名前に追従させます。登録は、その job を足した PR で check が成功したのを見てから、その PR を merge する前に行います (GitHub は、直近 7 日にリポジトリで成功した check を required checks の条件にする)。
 
 ```sh
 REPO=msageha/tplink-deco-be85-api
 
-# merge 方式: squash のみ / squash タイトルは COMMIT_OR_PR_TITLE /
-# merge 後にブランチ自動削除 / GitHub の auto-merge は使わない (Renovate が自分で merge する) / wiki off
+# merge 方式: squash のみ / squash の commit title は PR タイトル / merge 後にブランチを削除 / wiki off
 gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 {
   "allow_merge_commit": false,
   "allow_rebase_merge": false,
   "allow_squash_merge": true,
-  "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
+  "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "COMMIT_MESSAGES",
   "delete_branch_on_merge": true,
-  "allow_auto_merge": false,
   "has_wiki": false
 }
 JSON
 
-# main を PR 必須・CI green 必須 (base の最新を取り込んだ状態で)・会話の解決必須・squash merge 限定・force push / 削除禁止・linear history にする
+# main を PR 必須・CI 必須・squash merge 限定・force push / 削除禁止・linear history にする
 gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
 {
   "name": "Protect main",
@@ -231,15 +207,16 @@ gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
       "dismiss_stale_reviews_on_push": false,
       "require_code_owner_review": false,
       "require_last_push_approval": false,
-      "required_review_thread_resolution": true,
+      "required_review_thread_resolution": false,
       "allowed_merge_methods": ["squash"]
     }},
     {"type": "required_status_checks", "parameters": {
       "do_not_enforce_on_create": false,
-      "strict_required_status_checks_policy": true,
+      "strict_required_status_checks_policy": false,
       "required_status_checks": [
         {"context": "prek", "integration_id": 15368},
-        {"context": "gitleaks", "integration_id": 15368},
+        {"context": "gitleaks / gitleaks", "integration_id": 15368},
+        {"context": "pr-title / pr-title", "integration_id": 15368},
         {"context": "verify", "integration_id": 15368},
         {"context": "image (amd64)", "integration_id": 15368},
         {"context": "image (arm64)", "integration_id": 15368}
@@ -249,7 +226,7 @@ gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
 }
 JSON
 
-# secret scanning と push protection を有効にする。non-provider patterns は、個人の public リポジトリでは API が 200 を返しても有効にならない
+# secret scanning と push protection を有効にし、脆弱性を非公開で報告してもらう
 gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 {
   "security_and_analysis": {
@@ -258,16 +235,17 @@ gh api -X PATCH "repos/$REPO" --input - <<'JSON'
   }
 }
 JSON
+gh api -X PUT "repos/$REPO/private-vulnerability-reporting"
 
-# Actions: GitHub 公式・verified creator と jdx/mise-action だけを許可し、SHA pin を必須にする
+# Actions: GitHub 公式・verified creator と、jdx/mise-action・anthropics/claude-code-action・msageha/.github の reusable workflow だけを許可し、SHA pin を必須にする
 gh api -X PUT "repos/$REPO/actions/permissions" --input - <<'JSON'
 {"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}
 JSON
 gh api -X PUT "repos/$REPO/actions/permissions/selected-actions" --input - <<'JSON'
-{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*"]}
+{"github_owned_allowed": true, "verified_allowed": true, "patterns_allowed": ["jdx/mise-action@*", "anthropics/claude-code-action@*", "msageha/.github/.github/workflows/reusable-*@*"]}
 JSON
 
-# Dependabot: 脆弱性の alert だけを有効にする (更新の PR は Renovate が作るので security updates は使わない)
+# Dependabot: 脆弱性の alert だけを有効にする (Renovate が alert から 7 日を待たずに更新の PR を作る。security updates は使わない)
 gh api -X PUT "repos/$REPO/vulnerability-alerts"
 gh api -X DELETE "repos/$REPO/automated-security-fixes"
 ```

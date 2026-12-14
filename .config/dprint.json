@@ -3,8 +3,8 @@
     "**/node_modules",
     "**/*-lock.json",
     "**/pnpm-lock.yaml",
-    "mise.lock",
-    "uv.lock"
+    "../mise.lock",
+    "**/uv.lock"
   ],
   "plugins": [
     "https://plugins.dprint.dev/json-0.28.2.wasm@f794e524fa2f9fca7dfb09e27569ab56ce4e80942d2f2c0f5e557fec6a3b0849",

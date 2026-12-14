@@ -4,11 +4,19 @@
 !/.github/
 !/.github/**/
 !/.github/CODEOWNERS
-!/.github/PULL_REQUEST_TEMPLATE.md
 !/.github/ISSUE_TEMPLATE/config.yml
 !/.github/ISSUE_TEMPLATE/bug_report.yaml
 !/.github/ISSUE_TEMPLATE/feature_request.yaml
+!/.github/jactionlint.yaml
+!/.github/renovate.json
 !/.github/workflows/ci.yaml
+!/.github/workflows/pr-title.yaml
+!/.github/workflows/claude.yaml
+!/.github/workflows/claude-sweep.yaml
+
+!/.config/
+!/.config/commitlint.config.mjs
+!/.config/dprint.json
 
 !/.gitignore
 !/.gitattributes
@@ -22,9 +30,7 @@
 !/mise.lock
 !/fnox.toml
 !/.pre-commit-config.yaml
-!/dprint.json
 !/typos.toml
-!/renovate.json
 
 !/Dockerfile
 !/.hadolint.yaml
@@ -41,14 +47,6 @@
 # web UI のビルド結果は mise run build-web が置く。置き場所のディレクトリだけを .gitkeep で残す。
 /api/src/api/static/*
 !/api/src/api/static/.gitkeep
-
-# commit-msg の hook が使う commitlint の依存と設定。node_modules は追跡しない。
-!/tools/
-!/tools/commitlint/
-!/tools/commitlint/package.json
-!/tools/commitlint/pnpm-lock.yaml
-!/tools/commitlint/pnpm-workspace.yaml
-!/tools/commitlint/commitlint.config.mjs
 
 # node_modules・dist・.astro と、mise run openapi-client が使う OpenAPI (web/openapi.json) と生成する API のクライアントは追跡しない。
 !/web/

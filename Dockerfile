@@ -3,7 +3,6 @@
 # node・pnpm・uv は、手元と CI と同じく mise.lock の版と配布物 (checksum で検証する) を mise で入れる。
 # 各ツールの公式 image を使うと、Renovate が image の tag を mise.toml と別に選び (registry ごとに公開日時の取り方が
 # 違い、7 日の猶予の起点がずれる)、版が食い違う。
-# mise 本体の版は、Renovate が ci.yaml の MISE_VERSION もこの image の tag から選んで揃える (renovate.json)。
 # 共通の stage から FROM すると、hadolint がその stage を最終の image とみなして LABEL を求めるので、stage ごとに書く。
 FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS builder
 

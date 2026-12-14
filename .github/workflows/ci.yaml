@@ -1,40 +1,31 @@
 name: CI
 
 on:
-  # push トリガーは置かない: main は PR 必須 (docs/development.md「GitHub リポジトリ設定」参照) なので
-  # PR で検証済みの内容しか入らない。
-  # デフォルト types の明示: closed 等 CI が不要な PR イベントでは走らせない
+  # main への変更は PR 経由で入れ、その PR で検証するため push トリガーは置かない
   pull_request:
-    types: [opened, synchronize, reopened]
+    # closed は、merge や close の後も走り続ける run を concurrency で cancel するためだけに受け、job はすべて skip する
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 defaults:
   run:
     shell: bash
 
-# mise がツールを入れるとき (mise-action の導入と、mise run・mise exec の自動導入) に、mise.lock に記録した URL と checksum を
-# 必須にする。mise-action は mise.lock があるときだけ --locked を付けるので、これが無いと、mise.lock を消した PR では
-# mise が lockfile を作り直し、記録した checksum と照合していないツールで検査が通る。
-env:
-  MISE_LOCKED: "1"
-  # 各 job の jdx/mise-action が入れる mise 本体の版。指定しないと action は公開から 24 時間経った最新版を入れ、このリポジトリの
-  # 変更なしに版が変わる。Renovate が Dockerfile の jdxcode/mise の image と同じ版に更新する (renovate.json)。sha256 は指定しない。
-  # 指定すると action が署名による検証を省き、arch ごとに違う値を image job の matrix で持ち分ける必要も出る。
-  MISE_VERSION: 2026.12.6
+concurrency:
+  # merge で閉じた PR の closed では github.ref が base ブランチを指すので、PR の run は PR 番号で組む
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
-# job の name がそのまま required status check の名前になる (docs/development.md「GitHub リポジトリ設定」参照)。
+# job の name は required status check の名前になる (reusable workflow を呼ぶ job は "<この job の name> / <本体の job の name>")。
+# 変えるときは ruleset と .github/jactionlint.yaml の required-checks も揃える。
 # runner は ubuntu-latest のような alias にしない。GitHub が alias の指す image を移すと、このリポジトリの変更なしに壊れうる。
-# runner の版は、renovate.json の customManagers が runs-on: と runner: の値から拾い、x64 と arm64 で同じ版にそろえて更新する
-# (ほかの key に書いた runner は更新されない)。
+# runner の版は、.github/renovate.json の customManagers が runs-on: と runner: の値から拾い、x64 と arm64 で同じ版にそろえて更新する
 jobs:
   prek:
     name: prek
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -43,54 +34,33 @@ jobs:
         with:
           persist-credentials: false
 
+      # リポジトリの Actions 許可設定で jdx/mise-action@* を許可している必要がある。
+      # mise.lock があると --locked で install するので、mise.toml と食い違えばここで失敗する
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: ${{ env.MISE_VERSION }}
+          # renovate: depName=jdx/mise
+          version: 2026.12.6
 
-      # prek の zizmor hook は token が無く offline audit だけになるので、online audit
-      # (impostor-commit・known-vulnerable-actions 等) を含めてここで実行する。
-      # token は他の hook に渡さないよう、この step だけに渡す
-      - name: Run zizmor with online audits
-        run: mise run zizmor
-        env:
-          ZIZMOR_GITHUB_TOKEN: ${{ github.token }}
-
-      # lint hook (mise run lint) は uv run --locked で動くため、api/uv.lock と api/pyproject.toml の不整合もここで失敗する
       - name: Run prek
         run: mise run pre-commit
 
-      # commit-msg の hook は CI では走らないので、tools/commitlint の依存が lockfile どおりに入り、設定を解決できるかをここで確かめる
-      - name: Check commitlint dependencies and config
-        run: mise run commitlint --print-config
-
-  gitleaks:
-    name: gitleaks
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # コミット履歴全体をスキャン対象にする
-          fetch-depth: 0
-          persist-credentials: false
-
-      # この job が使う gitleaks だけを入れる。postinstall の hook (uv sync・pnpm install・git hooks の登録) は
-      # 入れていないツールを使うので走らせない。
-      - name: Install mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          version: ${{ env.MISE_VERSION }}
-          install_args: gitleaks
+      # hook は commit を GitHub API に依存させないよう offline で動くので、online の検査 (impostor commit 等) はここで行う。
+      # token はこの step にだけ渡す
+      - name: Run zizmor with online audits
+        run: mise exec -- zizmor --persona auditor --strict-collection .
         env:
-          MISE_NO_HOOKS: "1"
+          ZIZMOR_GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Run gitleaks
-        run: mise exec gitleaks -- gitleaks git --redact -v .
+      # zizmor と同じく online の検査はここで行う。strict: 照会できなかった action を黙って飛ばさない
+      - name: Run jactionlint with online checks
+        run: mise exec -- jactionlint --strict-exit --online=strict
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   verify:
     name: verify
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -104,7 +74,8 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: ${{ env.MISE_VERSION }}
+          # renovate: depName=jdx/mise
+          version: 2026.12.6
           install_args: uv
         env:
           MISE_NO_HOOKS: "1"
@@ -116,6 +87,7 @@ jobs:
   # 両 arch で実際に build して起動を確かめる。
   image:
     name: image (${{ matrix.arch }})
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -137,9 +109,20 @@ jobs:
       - name: Install mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: ${{ env.MISE_VERSION }}
+          # renovate: depName=jdx/mise
+          version: 2026.12.6
           install: false
           cache: false
 
       - name: Build and check the image
         run: mise run --skip-tools check-image
+
+  gitleaks:
+    name: gitleaks
+    if: ${{ github.event.action != 'closed' }}
+    permissions:
+      contents: read
+    uses: msageha/.github/.github/workflows/reusable-gitleaks.yaml@209795cd88267af49607c1672673dfbf34cae1b9 # v1.0.0
+    with:
+      # renovate: depName=jdx/mise
+      mise-version: 2026.12.6

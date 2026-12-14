@@ -1,0 +1,72 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>msageha/.github:renovate-preset#v1.0.0"],
+  "pyenv": {
+    "description": "api/.python-version の Python の minor は、依存とツールの対応を確かめてから手で上げる",
+    "enabled": false
+  },
+  "pep621": {
+    "description": "api/uv.lock の間接依存を作り直す。公開から 7 日の猶予は uv が api/pyproject.toml の exclude-newer で守る",
+    "lockFileMaintenance": { "enabled": true }
+  },
+  "npm": {
+    "description": "web/pnpm-lock.yaml の間接依存を作り直す。公開から 7 日の猶予は pnpm が web/pnpm-workspace.yaml の minimumReleaseAge で守る",
+    "lockFileMaintenance": { "enabled": true }
+  },
+  "packageRules": [
+    {
+      "description": "lock file maintenance は更新後の版の公開日時を持たず、minimumReleaseAge を付けると常に pending になるので外し、CI が通れば自動 merge する",
+      "matchManagers": ["pep621", "npm"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "minimumReleaseAge": null,
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "版の変わらない digest の更新は、tag の付け替え (乗っ取られた action やイメージの公開でよく起きる) でも起きるので、pin とあわせて人手でレビューする。自動で merge しない更新が preset の集約 PR に入ると集約 PR 全体が自動で merge されなくなるので、別の PR に分ける",
+      "matchUpdateTypes": ["pin", "digest", "pinDigest"],
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review"
+    },
+    {
+      "description": "Dockerfile のベースイメージのうち GCR のもの (distroless) は docker datasource が公開日時を取得できず、既定 (timestamp-required) では更新が無期限に保留されるので、公開日時が無くても更新し、7 日の猶予を置けない代わりに人手でレビューする PR に入れる",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["gcr.io/**"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review",
+      "automerge": false
+    },
+    {
+      "description": "GitHub の tag で版を判定する更新 (workflow の action、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる",
+      "matchDatasources": ["github-tags"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "non-major dependencies to review",
+      "groupSlug": "non-major-review",
+      "automerge": false
+    },
+    {
+      "description": "runner は customManagers の regex manager が x64 と arm64 をそろえて更新するので、github-actions manager の runs-on の runner の検出は使わない (使うと x64 の runner だけを別の候補から先に上げる)",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "enabled": false
+    },
+    {
+      "description": "web の型検査の astro check (@astrojs/check と、それが使う @volar/*) は typescript 7 に対応せず、peer dependency から外れて strictPeerDependencies で install が失敗する。.astro の検査を TypeScript 7.1 以降の content mapper (@astrojs/ts-content-mapper) と tsc に移したら外す",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "workflow の GitHub-hosted runner (runs-on と matrix の runner の ubuntu-<版> と ubuntu-<版>-arm) を、x64 と arm64 で同じ版にそろえて更新する。版は arm64 の runner の release から選ぶ。arm64 の runner は x64 より後に GA になることがあり、x64 だけが先に上がるのを防ぐため。-arm は置き換えの対象 (currentValue) に含めず残す。値を引用符で囲んでも拾う",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["\\s(?:runs-on|runner): [\"']?ubuntu-(?<currentValue>\\d+\\.\\d+)"],
+      "depNameTemplate": "ubuntu",
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+)-arm$"
+    }
+  ]
+}

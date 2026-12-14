@@ -1,98 +1,106 @@
-# pytest は push 前、commitlint は commit message の確定時、main への merge commit の禁止は merge 時に実行するため、
-# pre-push・commit-msg・pre-merge-commit も install する。
-default_install_hook_types: [pre-commit, pre-push, commit-msg, pre-merge-commit]
-# rebase や cherry-pick で pre-commit を経ずに作った変更も、push の前に検査する。
-# pre-push の hook は push する commit ではなく checkout 中の作業ツリーを読むので、push する変更の最終的な判定は PR の CI が行う。
-default_stages: [pre-commit, pre-push]
+# commitlint を commit-msg stage で動かすため、commit-msg hook も導入する
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+  # test hook (pytest) は push の前に実行する
+  - pre-push
+# stages 未指定の hook は導入した全 hook type で走るため、commit-msg stage で重ねて走らないよう限定する
+default_stages:
+  - pre-commit
 
 repos:
-  # pre-commit/pre-commit-hooks と同じ hook を、prek に組み込みの実装で動かす。remote の repo は SHA で固定しても、
-  # 環境を作るたびに Python の依存 (ruamel.yaml 等) を版を固定せずに入れる。
+  # pre-commit/pre-commit-hooks の repo を使うと、prek は hook の Python 依存 (ruamel.yaml 等) を、版の固定も公開からの猶予もなく
+  # 環境を作るたびに解決する。prek 本体に組み込まれた同じ id の実装を使い、版は mise.toml の prek で固定する
   - repo: builtin
     hooks:
-      # ファイルを書き換える hook は commit 時だけに実行する。push 時は push する commit ではなく作業ツリーを見るので、
-      # 次の作業のファイルを書き換えて push を失敗させうる。push 時の整形の検査は lint・lint-web hook が行う。
       - id: trailing-whitespace
-        stages: [pre-commit]
       - id: end-of-file-fixer
-        stages: [pre-commit]
-      # 組み込みの check-yaml は未知の tag を既定で許すので、pre-commit-hooks と同じく拒否させる。
       - id: check-yaml
-        args: [--disallow-unknown-tags]
       - id: check-json
       - id: check-toml
-      # CI と pre-push は commit 済みのファイルを渡すので、git index の追加分だけでなく渡したファイルすべてを検査させる。
+      # mise.lock は拡張子が無く TOML と判定されないので、別に検査する
+      - id: check-toml
+        name: check toml (mise.lock)
+        types: [text]
+        files: (^|/)mise\.lock$
+      # 既定では staged の追加だけを見て、CI の mise run pre-commit では何も検査しないので、追加か変更かを問わず渡したファイルを検査する
       - id: check-added-large-files
         args: [--enforce-all]
-      # merge や rebase の途中でなくても conflict marker を検査する。
+      # 派生リポジトリを macOS / Windows でも checkout できるようにする
+      - id: check-case-conflict
+      - id: check-illegal-windows-names
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: check-symlinks
+      - id: destroyed-symlinks
+      # 既定では merge・rebase の途中でしか検査せず、CI の mise run pre-commit と cherry-pick・stash pop の後では conflict marker が残っても通るので、常に検査する
       - id: check-merge-conflict
         args: [--assume-in-merge]
       - id: mixed-line-ending
-        stages: [pre-commit]
-      # main は PR 必須なので、手元での main への commit を止める。競合の無い git merge は pre-commit ではなく
-      # pre-merge-commit を呼ぶので、そこでも止める。push 時は送信先ではなく checkout 中のブランチを見るので実行しない。
+      # Free plan の private リポジトリは ruleset で main への push を止められないので、手元で止める
       - id: no-commit-to-branch
         args: [--branch, main]
-        stages: [pre-commit, pre-merge-commit]
   # ツールは mise.toml で pin した版を使う。git hook はシェルの PATH を引き継がないことがあるので、mise exec / mise run で起動する。
-  # include_deleted を付けた hook は、削除だけの変更でも実行し、削除したファイルを参照する箇所を検出する。
+  # ツールを指定しない mise exec は mise.toml の全ツールを解決し、未インストールのものを入れようとするので、hook が使うツールを指定する
   - repo: local
     hooks:
       - id: mise-task-docs
         name: Sync task docs into README.md
         language: system
         entry: mise run docs
+        # README.md を手で直してタスク一覧が崩れたときも同期し直す
         files: ^(mise\.toml|README\.md)$
         pass_filenames: false
-        stages: [pre-commit]
       - id: dprint-fmt
         name: Format json/yaml/markdown/toml/Dockerfile with dprint
         language: system
-        # --allow-no-files: 渡されたファイルがすべて dprint.json の excludes 対象のとき
-        # (例: uv.lock のみの commit) に exit 14 (No files found) で失敗しないようにする
-        entry: mise exec -- dprint fmt --allow-no-files
+        # --allow-no-files: 渡されたファイルがすべて .config/dprint.json の excludes に当たるとき
+        # (mise.lock だけの commit 等) に exit 14 (No files found) で失敗しないようにする
+        entry: mise exec dprint -- dprint fmt --allow-no-files
         types_or: [json, yaml, markdown, toml, dockerfile]
-        stages: [pre-commit]
-      # pedantic: 全規則を有効にする最も厳しい profile。--strict-exit: error 以外 (warn・info) の所見も失敗にする。
-      # --no-ignores: ignore コメントと設定ファイルによる除外を効かせない。
-      # --shellcheck: shellcheck が見つからないときに run: の検査を黙って飛ばさない。
+      # --strict-exit: error 以外 (warn・info) の所見も失敗にする。
+      # --shellcheck: shellcheck が無いときに run: の検査を黙って飛ばさず失敗にする。
+      # --no-online: 環境変数で online の検査が有効になっても、commit を GitHub API に依存させない (online の検査は CI で行う)。
+      # required-checks の検査は全 workflow を見るので、ファイルを渡さず、workflow を消すだけの commit でも走らせる
       - id: jactionlint
         name: Lint GitHub Actions workflows with jactionlint
         language: system
-        entry: mise exec -- jactionlint --profile pedantic --strict-exit --no-ignores --shellcheck shellcheck
-        types: [yaml]
-        files: ^\.github/workflows/
-      - id: hadolint
-        name: Lint Dockerfile with hadolint
-        language: system
-        entry: mise exec -- hadolint
-        types: [dockerfile]
-      # --force-exclude: prek はファイルを明示して渡すため、これが無いと typos.toml の extend-exclude が効かない
+        entry: mise exec jactionlint shellcheck -- jactionlint --strict-exit --no-online --shellcheck shellcheck
+        files: (^\.github/|(^|/)action\.ya?ml$)
+        pass_filenames: false
+        include_deleted: true
       - id: typos
         name: Check spelling with typos
         language: system
-        entry: mise exec -- typos --force-exclude
-      # token が無いと online audit (impostor-commit 等) は走らない。CI は ci.yaml の専用 step で token 付きで実行する
+        # prek はファイル名を直接渡すので、--force-exclude で typos の設定の除外を渡したファイルにも適用する。
+        # 明示的に渡されたファイルは binary でも検査するので、text だけを渡す
+        entry: mise exec typos -- typos --force-exclude
+        types: [text]
+      # --offline: 環境の token を拾っても、commit を GitHub API に依存させない (online audit は CI で行う)。
+      # ファイルを渡すのは、作業ツリー全体を走査すると未追跡の草稿で commit が止まるため
       - id: zizmor
         name: Audit GitHub Actions workflows and hook config with zizmor
         language: system
-        entry: mise run zizmor
-        # mise.toml は zizmor の版と option (mise run zizmor) を持つ
-        files: ^(\.github/|\.pre-commit-config\.yaml$|mise\.toml$)
-        pass_filenames: false
+        entry: mise exec zizmor -- zizmor --persona auditor --strict-collection --offline
+        files: (^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$|^\.github/dependabot\.ya?ml$|^\.pre-commit-(config|hooks)\.yaml$)
+      - id: hadolint
+        name: Lint Dockerfile with hadolint
+        language: system
+        entry: mise exec hadolint -- hadolint
+        types: [dockerfile]
       # 整形は commit するファイルだけに行う (mise run format・format-web はディレクトリ全体を整形し、commit しない未追跡のファイルも書き換える)。
       # ruff format は import を並べ替えないので、import の並びの規則 (I) の修正を先に適用する。
       - id: ruff-isort
         name: Sort python imports with ruff
         language: system
-        entry: mise exec -- uv run --locked --project api ruff check --select I --fix
+        entry: mise exec uv -- uv run --locked --project api ruff check --select I --fix
         files: ^api/
         types: [python]
         stages: [pre-commit]
       - id: ruff-format
         name: Format python with ruff
         language: system
-        entry: mise exec -- uv run --locked --project api ruff format
+        entry: mise exec uv -- uv run --locked --project api ruff format
         files: ^api/
         types: [python]
         stages: [pre-commit]
@@ -119,7 +127,7 @@ repos:
       - id: format-web
         name: Format web sources with biome
         language: system
-        entry: mise exec -- bash -c 'mise run install-web && cd web && exec node_modules/.bin/biome check --write --linter-enabled=false --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
+        entry: mise exec node pnpm -- bash -c 'mise run install-web && cd web && exec node_modules/.bin/biome check --write --linter-enabled=false --files-ignore-unknown=true --no-errors-on-unmatched "${@#web/}"' --
         files: ^web/
         require_serial: true
         stages: [pre-commit]
@@ -131,19 +139,26 @@ repos:
         files: ^(web/|api/(src/.*\.py|pyproject\.toml|uv\.lock|\.python-version)$|mise\.toml$|mise\.lock$)
         pass_filenames: false
         include_deleted: true
-      # staged 差分だけを対象にした secret スキャン。CI の gitleaks job (全履歴) は commit 後の検知なので、
-      # commit 前に止める役割はこの hook が担う
+      # CI の gitleaks job は commit 後の検知なので、commit 前に止めるのはこの hook が担う
+      # (GitHub Free plan の private リポジトリには push protection が無い)
       - id: gitleaks
         name: Scan staged changes for secrets with gitleaks
         language: system
-        entry: mise exec -- gitleaks git --pre-commit --redact --staged --verbose
+        entry: mise exec gitleaks -- gitleaks git --pre-commit --redact --staged --verbose
         pass_filenames: false
-        always_run: true
-        stages: [pre-commit]
-      # commitlint とその推移的な依存は tools/commitlint/pnpm-lock.yaml で固定し、mise の node・pnpm で動かす
-      # (language: node は prek が依存を lockfile なしで入れ、推移的な依存が環境を作るたびに変わる)。
       - id: commitlint
         name: Lint commit message with commitlint
-        language: system
-        entry: mise run commitlint --edit
+        # language: node なので prek が node と依存を隔離環境に入れる。リポジトリに node は要らない
+        language: node
+        # additional_dependencies が引く依存も公開から 7 日たった版に限る。npm の min-release-age は npm 11.10 以上でしか効かず、
+        # language_version が無いと prek は手元や runner に既にある Node.js とその npm を使うので、npm 11.10 以上を同梱する版を指定する
+        # renovate: depName=node
+        language_version: "26.14.0"
+        # prek は依存を npm install -g で入れ、global mode ではプロジェクトの .npmrc を読まないので、環境変数で渡す
+        env:
+          npm_config_min_release_age: "7"
+        additional_dependencies:
+          ["@commitlint/cli@21.3.0", "@commitlint/config-conventional@21.3.0"]
+        # commitlint は .config/ の設定を自動では探さない。prek は commit message のファイルを最後に渡すので、--edit を最後に置く
+        entry: commitlint --config .config/commitlint.config.mjs --edit
         stages: [commit-msg]

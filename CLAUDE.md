@@ -5,15 +5,15 @@ endpoint 一覧と使い方は README.md、ログインフロー・TMP・ファ�
 
 ## セットアップと検証
 
-- `mise install`: ツールのインストール、`uv sync --locked --project api` (`api/.venv` の作成)、`pnpm --dir web install --frozen-lockfile` (`web/node_modules`)、git hooks (pre-commit / pre-push / commit-msg / pre-merge-commit) のセットアップ。旧 pre-commit (`uv run pre-commit install`) の hook が残る clone では `mise exec -- prek install --force` で置き換える。
+- `mise install`: ツールのインストール、`uv sync --locked --project api` (`api/.venv` の作成)、`pnpm --dir web install --frozen-lockfile` (`web/node_modules`)、git hooks (pre-commit / commit-msg / pre-push) のセットアップ (CI では git hooks を入れない)。旧 pre-commit (`uv run pre-commit install`) の hook が残る clone では `mise exec -- prek install --force` で置き換える。
 - `mise run test`: coverage 付き pytest (xdist で並列)。オフラインで完結し、実機には触れない。
 - `mise run format`: `api/` 全体の import の並べ替えと ruff format。commit 時の `ruff-isort` / `ruff-format` hook は commit するファイルだけを整形する。
 - `mise run lint`: ruff check / ruff format --check / lint-imports / ty check。pre-commit の `lint` hook も同じ task を呼ぶ。
 - `mise run format-web` / `mise run lint-web`: `web/` の biome の整形と、astro check / biome check。`lint-web` (と `build-web`・`dev-web`) は先に `mise run openapi-client` で API の OpenAPI から API を呼ぶ関数と型 (`web/src/api/generated.ts`。追跡しない) を orval で生成する。pre-commit の `lint-web` hook は同じ task を呼び、`format-web` hook は commit するファイルだけを biome で整形する。
 - `mise run build-web`: `web/` をビルドして `api/src/api/static/` (追跡しない) に置く。API が `/static/` で配信し、`GET /` はそこへ redirect する。`mise run dev-web` は astro dev で、`/api` を `mise run dev` の API へ proxy する。
-- `mise run pre-commit`: pre-commit stage の hook (dprint、jactionlint、zizmor、hadolint、typos、ruff の整形 / lint、gitleaks 等) を全追跡ファイルに実行する。CI の `prek` job の `Run prek` step と同じ検証 (commit-msg stage の commitlint は含まない)。`test` hook は pre-push で `mise run test` を実行するが、push 前に自分でも `mise run test` を流す。
+- `mise run pre-commit`: pre-commit stage の hook (dprint、jactionlint、zizmor、hadolint、typos、ruff の整形 / lint、gitleaks 等) を全追跡ファイルに実行する。CI の `prek` job と同じ検証 (commit-msg stage の commitlint と、zizmor・jactionlint の online の検査は含まない)。`test` hook は pre-push で `mise run test` を実行するが、push 前に自分でも `mise run test` を流す。
 - commit 時の hook (dprint・ruff の整形・README のタスク一覧の同期) がファイルを書き換えると、その commit は失敗する。書き換えた差分を見直し、stage し直してから commit し直す。`.pre-commit-config.yaml` を変えたら `mise exec -- prek install` で hook を登録し直す。
-- `mise run zizmor`: zizmor の監査。online audit (impostor-commit 等) は `ZIZMOR_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN` のどれも無いと走らず、その環境では prek の zizmor hook も offline の audit だけで成功する。`.github/`・`.pre-commit-config.yaml`・`mise.toml` を変えたら `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise run zizmor` で CI と同じ範囲を確かめ、出力に `running in offline mode` の warning が無いことを見る (出たら `gh auth status` を確かめる)。
+- zizmor・jactionlint の online の検査 (impostor-commit 等) は CI の `prek` job が token 付きで行い、hook は offline の検査だけを行う。`.github/` を変えたら、`ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise exec zizmor -- zizmor --persona auditor --strict-collection .` で CI と同じ範囲を確かめる。
 - `mise run dev`: 開発サーバー (http://127.0.0.1:8000)。`PASSWORD`・`TPLINK_EMAIL` は `fnox.toml` (age で暗号化) を `fnox exec` が復号して渡し、`DECO_HOST` は `mise.toml` の `[env]` が渡す。`fnox.toml` の鍵で復号する環境では 1Password CLI (`op`) で age の秘密鍵を読むので、1Password の承認 (Touch ID 等) を待って止まることがある。
 - `mise run check-image`: Docker イメージを `deco-be85-api:latest` として build し、ダミーの設定・read-only・capability なしで起動して `/api/health` と Web UI (HTML と、それが読む JS・CSS と、JS が `"./<name>.js"` で import するファイル) の応答と、HTML が別のサイトのページへの埋め込みを禁じるヘッダ (`frame-ancestors 'none'`) と毎回の検証を求めるヘッダ (`no-cache`)、`_astro/` のファイルが検証なしのキャッシュを許すヘッダ (`immutable`) を返すことを確かめる (CI の `image` job が amd64 / arm64 で同じ task を実行する)。image の build の入力 (`Dockerfile`・`.dockerignore`・`mise.toml`・`mise.lock`・`api/.python-version`・`api/pyproject.toml` の依存・`api/uv.lock`・`api/src/`・`web/`) か、この task を変えたら実行する。Docker を使えない環境では、その変更を含む commit で走った PR の `image` job の結果で確かめ、無ければ未検証と報告する。ランナーは distroless で shell が無いので、中は `docker run --rm --entrypoint python deco-be85-api:latest -c '<code>'` で調べる。
 - `mise run docs`: `mise.toml` の tasks を変更したあと README のタスク一覧を同期する。
@@ -32,14 +32,14 @@ Python のプロジェクト (`pyproject.toml`・`uv.lock`・`src/`・`tests/`) 
 
 ## 規約
 
-- commit message は Conventional Commits (`type(scope): subject`)。commit-msg hook の commitlint (`mise run commitlint`。依存と設定は `tools/commitlint/`) が検査する。
+- commit message は Conventional Commits (`type(scope): subject`)。commit-msg hook の commitlint (prek が `language: node` の隔離環境に入れ、規則は `.config/commitlint.config.mjs`) が検査し、CI の `pr-title / pr-title` が PR タイトルを同じ規則で検査する。
 - json / yaml / markdown / toml / Dockerfile は dprint、python は ruff、`web/` の ts / tsx / astro / css は biome で整形する。手で整えず、`mise run format` (python)・`mise run format-web` (web) と `mise run pre-commit` (全種類) に任せる。
-- ruff / ty / import-linter は `uv run --locked` で `api/uv.lock` のバージョンを使う。pre-commit 側にバージョンを持たず、hook は mise の task か `mise exec -- uv run --locked --project api` を呼ぶ。
+- ruff / ty / import-linter は `uv run --locked` で `api/uv.lock` のバージョンを使う。pre-commit 側にバージョンを持たず、hook は mise の task か `mise exec uv -- uv run --locked --project api` を呼ぶ。
 - `.gitignore` はホワイトリスト方式。新しいファイルを追跡するときは対応する `!` の行を追記する。
-- `web/` と `tools/commitlint/` の依存は pnpm で入れ、それぞれの `pnpm-workspace.yaml` が公開から 7 日未満の版を拒む。`Dockerfile` は node・pnpm・uv を `mise.lock` から入れるので、版は `mise.toml` だけで決まる。
+- `web/` の依存は pnpm で入れ、`web/pnpm-workspace.yaml` が公開から 7 日未満の版を拒む。`Dockerfile` は node・pnpm・uv を `mise.lock` から入れるので、版は `mise.toml` だけで決まる。
 - ツールは `mise.toml` に exact version で pin し、変更したら `mise lock` で `mise.lock` を追従させる。Python 本体は uv が管理する。
 - Python は 3.14 以上で、minor は `api/.python-version` で固定する (uv が手元・CI・Docker の build で読む)。ruff・ty は strict に設定している (例: 2 引数目以降は keyword-only、相対 import 禁止、ty は全規則を error)。
-- lint の指摘は原因を直し、設定 (ruff・ty の規則、`.hadolint.yaml` の severity・`trustedRegistries`・`label-schema`、hook や `mise run zizmor` の option) を緩めて通さない。原因を直せない誤検知だけを除外し、理由を添える: python は規則名付きの `# noqa: <code>`・`# ty: ignore[<rule>]` (`# type: ignore` は無効)、hadolint は `.hadolint.yaml` の `ignored` (Dockerfile 内の `# hadolint ignore=` は効かない)、typos は `typos.toml` の `[default.extend-words]` (綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごと)。jactionlint と zizmor は ignore コメントと設定ファイルによる除外を効かせない (`--no-ignores`) ので、指摘は workflow を直して解消する。
+- lint の指摘は原因を直し、設定 (ruff・ty の規則、`.hadolint.yaml` の severity・`trustedRegistries`・`label-schema`、hook の option) を緩めて通さない。原因を直せない誤検知だけを除外し、理由を添える: python は規則名付きの `# noqa: <code>`・`# ty: ignore[<rule>]` (`# type: ignore` は無効)、hadolint は `.hadolint.yaml` の `ignored` (Dockerfile 内の `# hadolint ignore=` は効かない)、typos は `typos.toml` の `[default.extend-words]` (綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごと)。jactionlint と zizmor の指摘は workflow を直して解消し、直せない誤検知だけを理由を添えた ignore コメントか `.github/jactionlint.yaml` で除外する。
 - workflow の `uses:` は commit SHA で固定し、バージョンをコメントで併記する。
 - コメント・ドキュメントは日本語で書き、技術用語・識別子は原語のまま使う。
 - 実機への write 系 (`POST /api/wireless*` / `/api/reboot` / `/api/raw` の `read`・`load`・`list`・`get` 以外の `operation` (`write`・`set`・`add`・`edit`・`remove`・`operate`・`build` 等)、`/api/luci/...`・`/api/app/...` のうち OpenAPI の `x-deco-read-only` が false の operation) は指示があるときだけ叩く。TMP (TPAP) の SPAKE2+ 認証の失敗も実機が回数制限するので、誤った email・パスワードでの接続を繰り返さない。read 系と `POST /api/system/log` (ログのスナップショットを作るだけで設定は変えない) は自由に叩いてよい。誤パスワードでのログイン失敗は実機側で回数制限される (`attemptsAllowed: 8`) ので、故意の失敗は繰り返さない。
