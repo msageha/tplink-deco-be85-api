@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-# node と pnpm は、手元と CI と同じく mise.lock の版と配布物 (checksum で検証する) を mise で入れる。
-# node の公式 image を使うと、Renovate が image の tag を mise.toml の node と別に選び (Docker Hub の tag は push し直す
-# たびに公開日時が更新され、7 日の猶予の起点がずれる)、版が食い違う。
+# node・pnpm・uv は、手元と CI と同じく mise.lock の版と配布物 (checksum で検証する) を mise で入れる。
+# 各ツールの公式 image を使うと、Renovate が image の tag を mise.toml と別に選び (registry ごとに公開日時の取り方が
+# 違い、7 日の猶予の起点がずれる)、版が食い違う。
+# mise 本体の版は、Renovate が ci.yaml の jdx/mise-action の version もこの image の tag から選んで揃える (renovate.json)。
+# 共通の stage から FROM すると、hadolint がその stage を最終の image とみなして LABEL を求めるので、stage ごとに書く。
 FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS web
 
 # mise.toml のほかのツールと postinstall の hook (uv と git hooks を使う) は web の build に要らないので使わない。
@@ -18,21 +20,26 @@ RUN mise exec -- pnpm install --frozen-lockfile
 COPY web/ ./
 RUN mise exec -- pnpm run build
 
-FROM ghcr.io/astral-sh/uv:0.13.15-trixie-slim@sha256:2f16e3053e49ebb0289451eee8f645979427a6dadeb4e3e50e37257026513363 AS builder
+FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS builder
 
 # distroless には Python 3.14 の image が無いので、uv が配布する Python を入れて runner へ同じパスで写す
 # (venv の python は /python の下の実体を絶対パスの symlink で指す)。minor は api/.python-version、patch は uv の版で決まる。
-ENV UV_COMPILE_BYTECODE=1 \
+# mise.toml のほかのツールと postinstall の hook (pnpm と git hooks を使う) は API の build に要らないので使わない。
+ENV MISE_ENABLE_TOOLS=uv \
+    MISE_LOCKED=1 \
+    MISE_NO_HOOKS=1 \
+    UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_INSTALL_DIR=/python \
     UV_PYTHON_PREFERENCE=only-managed
 
 WORKDIR /app
-COPY api/.python-version ./
+COPY mise.toml mise.lock api/.python-version ./
+RUN mise trust && mise install
 # runner で使わないもの (tcl/tk・terminfo・pip 等と、python3.14 が static link しているので不要な libpython の
 # 共有ライブラリ) を消す。インストール先は版と arch を名前に含むので glob で探す (cpython-3.14-linux-* は同じ実体への
 # symlink)。削除はサイズのためだけなので、配布物から対象が無くなっても build を止めない (-f)。
-RUN uv python install \
+RUN mise exec -- uv python install \
  && for p in /python/cpython-3.*.*-linux-*; do \
       test -d "$p" && rm -rf -- "$p"/include "$p"/share "$p"/lib/libpython*.so* "$p"/lib/pkgconfig \
         "$p"/lib/*tcl* "$p"/lib/tk* "$p"/lib/thread* \
@@ -43,7 +50,7 @@ RUN uv python install \
 
 # package = false の virtual project なので依存だけが /app/.venv に入る。ソースは runner 側で COPY する。
 COPY api/pyproject.toml api/uv.lock ./
-RUN uv sync --locked --no-dev
+RUN mise exec -- uv sync --locked --no-dev
 
 # uv の Python は glibc と libgcc_s に動的リンクするので、それらを持つ cc を使う。
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runner

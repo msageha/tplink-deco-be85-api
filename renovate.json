@@ -34,12 +34,11 @@
       "enabled": false
     },
     {
-      "description": "Dockerfile のベースイメージのうち GHCR・GCR のものは docker datasource が公開日時を取得できず、既定 (timestamp-required) では更新が無期限に保留されるので、公開日時が無くても更新する (7 日の猶予は置けない)。Docker Hub のイメージは公開日時が取れないときに保留したままにする",
+      "description": "Dockerfile のベースイメージのうち GCR のもの (distroless) は docker datasource が公開日時を取得できず、既定 (timestamp-required) では更新が無期限に保留されるので、公開日時が無くても更新する (7 日の猶予は置けない)。Docker Hub のイメージは公開日時が取れないときに保留したままにする",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
-        "ghcr.io/**",
         "gcr.io/**"
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
@@ -67,12 +66,11 @@
       "groupSlug": "non-major-review"
     },
     {
-      "description": "GHCR・GCR のベースイメージは公開日時が無く 7 日の猶予を置けないので、版の更新も人手でレビューする PR に入れる。minor・patch は上の集約 PR の rule にも当たり updateNotScheduled: true を受け継ぐので、レビュー用の PR を schedule の外で更新しないよう false に戻す",
+      "description": "GCR のベースイメージは公開日時が無く 7 日の猶予を置けないので、版の更新も人手でレビューする PR に入れる。minor・patch は上の集約 PR の rule にも当たり updateNotScheduled: true を受け継ぐので、レビュー用の PR を schedule の外で更新しないよう false に戻す",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
-        "ghcr.io/**",
         "gcr.io/**"
       ],
       "matchUpdateTypes": [
@@ -85,7 +83,7 @@
       "updateNotScheduled": false
     },
     {
-      "description": "GitHub の tag で版を判定する更新 (workflow の action、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる (上の GHCR・GCR と同じく schedule の外では更新しない)",
+      "description": "GitHub の tag で版を判定する更新 (workflow の action、mise の aqua backend のツール) は、release も annotated tag も無い tag だと tag が指す commit の日時を公開日時とみなす。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新も人手でレビューする PR に入れる (上の GCR と同じく schedule の外では更新しない)",
       "matchDatasources": [
         "github-tags"
       ],
@@ -107,9 +105,54 @@
       "automerge": true,
       "automergeType": "pr",
       "updateNotScheduled": true
+    },
+    {
+      "description": "runner は customManagers の regex manager が x64 と arm64 をそろえて更新するので、github-actions manager の runs-on の runner の検出は使わない (使うと x64 の runner だけを別の候補から先に上げる)",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "github-runner"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "web の openapi-typescript は typescript を peer dependency の ^5.x に限り、メンテナンスモードで対応版が出ないので (https://github.com/openapi-ts/openapi-typescript/issues/2874)、6 以上は strictPeerDependencies で install が失敗する。openapi-typescript を置き換えたら外す (7 以上は @astrojs/check と @volar/* の対応も要る)",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<6"
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "workflow の GitHub-hosted runner (runs-on と matrix の runner の ubuntu-<版> と ubuntu-<版>-arm) を、x64 と arm64 で同じ版にそろえて更新する。版は arm64 の runner の release から選ぶ。arm64 の runner は x64 より後に GA になることがあり、x64 だけが先に上がるのを防ぐため。-arm は置き換えの対象 (currentValue) に含めず残す",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?:runs-on|runner): ubuntu-(?<currentValue>\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ubuntu",
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+)-arm$"
+    },
+    {
+      "customType": "regex",
+      "description": "jdx/mise-action の version (CI の mise 本体の版) を、Dockerfile の jdxcode/mise の image と同じ -debian の tag から選び、image の tag と同じ PR で同じ版に更新する (github-actions manager はこの入力を更新しない)",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses: jdx/mise-action@[0-9a-f]{40}[^\\n]*\\n\\s+with:\\n\\s+version: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "jdxcode/mise",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>.+)-debian$"
+    },
     {
       "customType": "regex",
       "description": "dprint.json の公式プラグイン (dprint/dprint-plugin-*) の WASM URL を更新する。@ 以降の sha256 checksum は github-release-attachments datasource が release asset (plugin.wasm) の実ハッシュ照合で追従させる",
