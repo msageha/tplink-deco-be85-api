@@ -6,8 +6,9 @@ default_install_hook_types: [pre-commit, pre-push, commit-msg, pre-merge-commit]
 default_stages: [pre-commit, pre-push]
 
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+  # pre-commit/pre-commit-hooks と同じ hook を、prek に組み込みの実装で動かす。remote の repo は SHA で固定しても、
+  # 環境を作るたびに Python の依存 (ruamel.yaml 等) を版を固定せずに入れる。
+  - repo: builtin
     hooks:
       # ファイルを書き換える hook は commit 時だけに実行する。push 時は push する commit ではなく作業ツリーを見るので、
       # 次の作業のファイルを書き換えて push を失敗させうる。push 時の整形の検査は lint・lint-web hook が行う。
@@ -15,7 +16,9 @@ repos:
         stages: [pre-commit]
       - id: end-of-file-fixer
         stages: [pre-commit]
+      # 組み込みの check-yaml は未知の tag を既定で許すので、pre-commit-hooks と同じく拒否させる。
       - id: check-yaml
+        args: [--disallow-unknown-tags]
       - id: check-json
       - id: check-toml
       # CI と pre-push は commit 済みのファイルを渡すので、git index の追加分だけでなく渡したファイルすべてを検査させる。

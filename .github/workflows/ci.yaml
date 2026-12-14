@@ -40,13 +40,12 @@ jobs:
           persist-credentials: false
 
       - name: Install mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.6
 
       # prek の zizmor hook は token が無く offline audit だけになるので、online audit
       # (impostor-commit・known-vulnerable-actions 等) を含めてここで実行する。
-      # prek が .pre-commit-config.yaml の hook repo を取得・実行する前に、その参照を監査する。
       # token は他の hook に渡さないよう、この step だけに渡す
       - name: Run zizmor with online audits
         run: mise run zizmor
@@ -76,7 +75,7 @@ jobs:
       # この job が使う gitleaks だけを入れる。postinstall の hook (uv sync・pnpm install・git hooks の登録) は
       # 入れていないツールを使うので走らせない。
       - name: Install mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.6
           install_args: gitleaks
@@ -99,7 +98,7 @@ jobs:
       # テストが使うのは uv (と api/uv.lock の依存) だけなので、ほかのツールは入れない。
       # postinstall の hook (uv sync・pnpm install・git hooks の登録) は入れていないツールを使うので走らせない。
       - name: Install mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.6
           install_args: uv
@@ -132,7 +131,7 @@ jobs:
       # check-image が使うのは runner の docker と curl だけなので、mise 本体だけを入れ、ツールの導入・キャッシュの
       # 復元・postinstall の hook (uv sync・pnpm install・git hooks の登録) を省く。
       - name: Install mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.6
           install: false

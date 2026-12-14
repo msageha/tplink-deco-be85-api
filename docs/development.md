@@ -24,10 +24,10 @@ api/
       routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
       models.py        request / response モデル
       service.py       クライアントを lock + worker thread で直列実行する DecoService
-      web.py           web UI の静的ファイルの配信 (キャッシュと埋め込み禁止のヘッダ)
+      web.py           web UI の静的ファイルの配信 (キャッシュのヘッダ)
       static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)
     settings.py      環境変数 (pydantic-settings)
-    main.py          FastAPI アプリと、例外 → HTTP status の対応
+    main.py          FastAPI アプリ、セキュリティヘッダ・API の応答の no-store・別の origin からの書き込みの拒否の middleware、例外 → HTTP status の対応
   tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
 web/
   astro.config.mjs   base (/static)・CSP・dev server の proxy
@@ -146,7 +146,6 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 - `mise.toml` のバージョン bump と、それに伴う `mise.lock` の更新 (同じ PR で行われる)。`mise.toml` のツールは exact version
   なので、`mise.lock` の再解決 (`lockFileMaintenance`) は行いません。
 - `web/package.json` の依存と `web/pnpm-lock.yaml`、`tools/commitlint/package.json` の依存と `tools/commitlint/pnpm-lock.yaml` の更新。
-- `.pre-commit-config.yaml` の hook の `rev`。
 - workflow の `uses:` の commit SHA (バージョンはコメントで併記し、Renovate が両方を更新する) と、`jdx/mise-action` の mise の `version`。
 - `dprint.json` の plugin URL と checksum (`customManagers`)。
 - `Dockerfile` のベースイメージ。mise と uv は tag (版) と digest、distroless は `nonroot` tag の digest を更新します。
@@ -163,12 +162,12 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   (`renovate.json` で pyenv manager を無効にしています)。
 - distroless の Debian の世代 (`Dockerfile` の `cc-debian13` のイメージ名)。
 
-更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GHCR・GCR のベースイメージ・workflow の action・hook・jactionlint の版の更新) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含み、workflow の action・hook・jactionlint を除く) は 1 つの PR に
+更新 PR は毎週月曜 9 時前 (Asia/Tokyo) にまとめて作られ、人手でレビューする PR (major と、digest・pin・GHCR・GCR のベースイメージ・workflow の action・jactionlint の版の更新) への追加の更新もこの時間帯にだけ行います (脆弱性の alert による更新は除く。この更新は 7 日の猶予を置かずに出るので、自動マージせず人手でレビューします)。major 以外の版の更新 (node・pnpm と Docker Hub のイメージを含み、workflow の action・jactionlint を除く) は 1 つの PR に
 集約し、`minimumReleaseAge` (7 日) 経過後、Renovate が全 status check の成功を確かめて自動マージします
-(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は PR を作った回の次の実行で merge するので、自動マージする PR は
+(`platformAutomerge: false`。GitHub の auto-merge は使いません)。Renovate は CI の結果を PR を作った回より後の実行で確かめて merge するので、自動マージする PR は
 この時間帯の外でも更新・merge します。版の変わらない digest の更新は、tag を別の commit や image に
 付け替えたとき (乗っ取られた action やイメージの公開を含む) にも起きるので、参照を新しく固定する pin と、GHCR・GCR のベースイメージの版の更新とともに
-別の 1 つの PR にまとめ、人手でレビューします。workflow の action、pre-commit の hook、mise の aqua backend のツール (jactionlint) は、Renovate が GitHub の tag で版を判定し、release も annotated tag も無い tag では tag が指す commit の日時を公開日時とみなします。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新もこの PR に入れます。
+別の 1 つの PR にまとめ、人手でレビューします。workflow の action と mise の aqua backend のツール (jactionlint) は、Renovate が GitHub の tag で版を判定し、release も annotated tag も無い tag では tag が指す commit の日時を公開日時とみなします。古い commit に後から付けた tag は 7 日の猶予を満たしたとみなされるので、版の更新もこの PR に入れます。
 major は個別 PR で人手レビューします。lock file maintenance の PR も CI が通れば自動マージします。7 日の猶予は
 `api/pyproject.toml` の `exclude-newer` と、web と `tools/commitlint` の `pnpm-workspace.yaml` の `minimumReleaseAge` が守ります。
 

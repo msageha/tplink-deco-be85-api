@@ -3,9 +3,9 @@
 # Python 本体は mise ではなく uv が管理する (api/.python-version の minor を取得する)。
 [tools]
 uv = "0.13.13"
-prek = "0.5.12"
+prek = "0.6.0"
 # actionlint から派生し、その検査を含む workflow の linter。aqua の backend で入れ、取得物を checksum と GitHub の attestation で検証する (mise.lock の provenance)。
-"aqua:jdx/jactionlint" = "2.7.0"
+"aqua:jdx/jactionlint" = "2.7.1"
 dprint = "0.66.1"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
 fnox = "v1.51.0"
@@ -174,6 +174,7 @@ depends = ["build-image"]
 # /api/health と web UI は Deco に接続しないので、ダミーの設定で起動できる。host 側の port は空きを Docker に選ばせ、開発サーバーと衝突させない。
 run = """
 body=$(mktemp)
+trap 'rm -f "$body"' EXIT
 container=$(docker create --read-only --cap-drop ALL --security-opt no-new-privileges \\
   -p 127.0.0.1::8000 -e PASSWORD=dummy -e TPLINK_EMAIL=dummy@example.com -e DECO_HOST=http://192.0.2.1 \\
   deco-be85-api:latest)
@@ -196,9 +197,11 @@ if [ "$redirect" != "307 $base/static/" ]; then
   exit 1
 fi
 for page in /static/ /static/clients/ /static/operations/ /static/system/ /static/wireless/; do
-  if ! status=$(curl -sS -o "$body" -w '%{http_code}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
-    || [ "$status" != 200 ]; then
-    echo "GET $page failed (status: $status)" >&2
+  # ページからルーターを操作できるので、別のサイトのページへの埋め込みを禁じるヘッダも見る
+  # HTML は build し直すと読むファイルが変わるので、毎回検証させる (no-cache)
+  if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{content-security-policy}|%header{cache-control}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\
+    || [ "$response" != "200|frame-ancestors 'none'|no-cache" ]; then
+    echo "GET $page failed (status|Content-Security-Policy|Cache-Control: $response)" >&2
     exit 1
   fi
   assets=$(grep -oE '/static/_astro/[^"]+[.](js|css)' "$body" | sort -u)
@@ -213,14 +216,15 @@ for page in /static/ /static/clients/ /static/operations/ /static/system/ /stati
     for asset in $assets; do
       case "$checked" in *" $asset "*) continue ;; esac
       checked="$checked$asset "
-      if ! status=$(curl -sS -o "$body" -w '%{http_code}' --noproxy 127.0.0.1 --max-time 5 "$base$asset") \\
-        || [ "$status" != 200 ]; then
-        echo "GET $asset failed (status: $status)" >&2
+      # _astro/ のファイルは名前に内容の hash を含むので、検証させずにキャッシュさせる
+      if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{cache-control}' --noproxy 127.0.0.1 --max-time 5 "$base$asset") \\
+        || [ "$response" != "200|max-age=31536000, immutable" ]; then
+        echo "GET $asset failed (status|Cache-Control: $response)" >&2
         exit 1
       fi
       # build した JavaScript は、同じディレクトリのファイルを "./<name>.js" で import する
       case "$asset" in
-        *.js) imported="$imported $(grep -oE '"[.]/[^"]+[.]js"' "$body" | tr -d '"' | sed 's#^[.]/#/static/_astro/#' | tr '\n' ' ')" ;;
+        *.js) imported="$imported $(grep -oE '"[.]/[^"]+[.]js"' "$body" | tr -d '"' | sed "s#^[.]/#${asset%/*}/#" | tr '\n' ' ')" ;;
       esac
     done
     assets=$imported

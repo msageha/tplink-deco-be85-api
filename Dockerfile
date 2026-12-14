@@ -18,7 +18,7 @@ RUN mise exec -- pnpm install --frozen-lockfile
 COPY web/ ./
 RUN mise exec -- pnpm run build
 
-FROM ghcr.io/astral-sh/uv:0.13.13-trixie-slim@sha256:30ec12669a921f9bc865bac187cd8fe402d9ef79f88a9d1c2caec8ab41af1705 AS builder
+FROM ghcr.io/astral-sh/uv:0.13.15-trixie-slim@sha256:2f16e3053e49ebb0289451eee8f645979427a6dadeb4e3e50e37257026513363 AS builder
 
 # distroless には Python 3.14 の image が無いので、uv が配布する Python を入れて runner へ同じパスで写す
 # (venv の python は /python の下の実体を絶対パスの symlink で指す)。minor は api/.python-version、patch は uv の版で決まる。
@@ -46,7 +46,7 @@ COPY api/pyproject.toml api/uv.lock ./
 RUN uv sync --locked --no-dev
 
 # uv の Python は glibc と libgcc_s に動的リンクするので、それらを持つ cc を使う。
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runner
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runner
 
 LABEL org.opencontainers.image.source="https://github.com/msageha/tplink-deco-be85-api" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
