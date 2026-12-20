@@ -20,7 +20,7 @@ shellcheck = "0.12.0"
 # claude-sweep の reusable workflow が使う
 gh = "2.107.0"
 # web/ の build と検査に使う。Dockerfile の web の stage も mise.lock からこの版を入れる
-node = "26.14.0"
+node = "26.15.0"
 pnpm = "12.29.0"
 
 [tasks.dev]
