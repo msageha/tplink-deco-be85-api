@@ -4,7 +4,7 @@
 # 各ツールの公式 image を使うと、Renovate が image の tag を mise.toml と別に選び (registry ごとに公開日時の取り方が
 # 違い、7 日の猶予の起点がずれる)、版が食い違う。
 # 共通の stage から FROM すると、hadolint がその stage を最終の image とみなして LABEL を求めるので、stage ごとに書く。
-FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS builder
+FROM jdxcode/mise:2026.12.7-debian@sha256:84fba5201a45a7ec3bde239717cc14b6b6e24239d33d6c98320f5d3d72ca18f5 AS builder
 
 # distroless には Python 3.14 の image が無いので、uv が配布する Python を入れて runner へ同じパスで写す
 # (venv の python は /python の下の実体を絶対パスの symlink で指す)。minor は api/.python-version、patch は uv の版で決まる。
@@ -44,7 +44,7 @@ RUN mkdir -p src/api/static \
  && PASSWORD=dummy TPLINK_EMAIL=dummy@example.com DECO_HOST=http://192.0.2.1 PYTHONPATH=src .venv/bin/python \
       -c 'import json, sys; from main import app; json.dump(app.openapi(), sys.stdout)' > openapi.json
 
-FROM jdxcode/mise:2026.12.6-debian@sha256:77e96cc1a2cb0c200de89e4a1377d7818c492f87a35dad9f3f37a2e71defa251 AS web
+FROM jdxcode/mise:2026.12.7-debian@sha256:84fba5201a45a7ec3bde239717cc14b6b6e24239d33d6c98320f5d3d72ca18f5 AS web
 
 # mise.toml のほかのツールと postinstall の hook (uv と git hooks を使う) は web の build に要らないので使わない。
 ENV MISE_ENABLE_TOOLS=node,pnpm \
