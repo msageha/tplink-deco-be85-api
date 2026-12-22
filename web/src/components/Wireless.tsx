@@ -8,15 +8,17 @@ import {
   type WifiBandConfig,
   type WifiNetwork,
   type WifiNetworkConfig,
+  type WirelessConfig,
 } from "@/api/generated";
 import { EnableSwitch } from "@/components/EnableSwitch";
 import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite, type Write } from "@/components/useConfirmedWrite";
 import { WifiCredentials } from "@/components/WifiCredentials";
+import { WifiQrShare } from "@/components/WifiQrShare";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
-import { diffSettings, type EditableSettings, readNetwork } from "@/lib/wifi";
+import { diffSettings, type EditableSettings, readNetwork, sharedQrCodes } from "@/lib/wifi";
 
 const BAND_LABELS: Record<WifiBand, string> = {
   band2_4: "2.4 GHz",
@@ -66,6 +68,37 @@ function loadWireless(signal: AbortSignal) {
   return getWireless({ signal });
 }
 
+function QrShareCard({ wlan }: { wlan: WirelessConfig }) {
+  const codes = sharedQrCodes(wlan);
+  if (codes.length === 0) {
+    return null;
+  }
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="card-title">スマートフォンをつなぐ</h2>
+        <p className="muted text-sm">
+          QR コードをスマートフォンのカメラで読むと、Wi-Fi
+          につながります。帯域は機器が自動で選びます。
+        </p>
+      </div>
+      {codes.map(({ network, bands, ssid, qrText }) => (
+        <div
+          className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800"
+          key={`${network}\n${qrText}`}
+        >
+          <div className="min-w-0">
+            <p className="font-semibold text-sm">{NETWORK_LABELS[network]} Wi-Fi</p>
+            <p className="truncate font-bold text-lg">{ssid}</p>
+            <p className="muted text-sm">{bands.map((band) => BAND_LABELS[band]).join(" ・ ")}</p>
+          </div>
+          <WifiQrShare label={`${NETWORK_LABELS[network]} Wi-Fi「${ssid}」`} qrText={qrText} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function BandCard({
   band,
   networks,
@@ -110,7 +143,7 @@ function NetworkSettings({
 }) {
   // 編集を始めた時点の値。変更した項目はこれと比べて決める (自動更新で current が変わっても、触っていない項目を書かない)。
   const [editBase, setEditBase] = useState<EditableSettings | null>(null);
-  const { enabled, hidden, ssid, password, encryption, open, qrText } = readNetwork(current);
+  const { enabled, hidden, ssid, password, encryption, open } = readNetwork(current);
   const ssidLabel =
     ssid === null ? "名前を読み取れませんでした" : ssid || "名前が設定されていません";
   const editButton = useRef<HTMLButtonElement>(null);
@@ -204,15 +237,8 @@ function NetworkSettings({
           <EnableSwitch enabled={enabled} label={label} onToggle={() => toggle(enabled)} />
         )}
       </div>
-      {/* 値が変わったら作り直し、表示中のパスワードと開いた QR コードを閉じる */}
-      <WifiCredentials
-        key={`${ssid}\n${password}\n${qrText}`}
-        label={label}
-        open={open}
-        password={password}
-        qrText={qrText}
-        ssid={ssid ?? ""}
-      />
+      {/* 値が変わったら作り直し、表示中のパスワードを隠す */}
+      <WifiCredentials key={`${ssid}\n${password}`} label={label} open={open} password={password} />
       {editBase === null ? (
         <button
           aria-label={`${label} の名前・パスワードを変更`}
@@ -300,7 +326,10 @@ export function Wireless() {
               /api/wireless で応答を確かめてください。
             </p>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-2">{cards}</div>
+            <>
+              <QrShareCard wlan={wlan} />
+              <div className="grid gap-4 lg:grid-cols-2">{cards}</div>
+            </>
           );
         }}
       </LoadView>
