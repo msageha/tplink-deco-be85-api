@@ -173,6 +173,7 @@ function catalogGroup(id: string, operations: ApiOperation[]): OperationGroup {
   const writeName =
     read === null || read.name === null ? undefined : WRITE_NAME_FOR_READ[read.name];
   const write = writeName === undefined ? undefined : byName.get(writeName);
+  const dedicatedPage = dedicatedPageFor(id);
   return {
     id,
     tag: operations[0]?.tag ?? "other",
@@ -180,8 +181,8 @@ function catalogGroup(id: string, operations: ApiOperation[]): OperationGroup {
     luciPath: operations[0]?.luciPath ?? "",
     operations,
     read,
-    write: write === undefined || write.readOnly || dedicatedPageFor(id) !== null ? null : write,
-    dedicatedPage: dedicatedPageFor(id),
+    write: write === undefined || write.readOnly || dedicatedPage !== null ? null : write,
+    dedicatedPage,
   };
 }
 

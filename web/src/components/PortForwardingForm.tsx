@@ -1,8 +1,8 @@
 import { type ReactNode, type SubmitEvent, useId, useState } from "react";
 
 import type { ClientDevice } from "@/api/generated";
+import { deviceNames } from "@/lib/clients";
 import {
-  deviceNames,
   type PortForwardingInput,
   PROTOCOL_LABELS,
   type Protocol,

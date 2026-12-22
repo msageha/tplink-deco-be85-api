@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import {
-  getClients,
   postAppDdnsDdnsGet,
   postAppNatVsAdd,
   postAppNatVsGetlist,
@@ -16,8 +15,8 @@ import { PortForwardingForm } from "@/components/PortForwardingForm";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
+import { deviceNames, loadClients } from "@/lib/clients";
 import {
-  deviceNames,
   type PortForwardingInput,
   type PortForwardingRule,
   PROTOCOL_LABELS,
@@ -30,10 +29,6 @@ import { useLoad } from "@/lib/useLoad";
 
 async function loadRules(signal: AbortSignal) {
   return parsePortForwardingList(await postAppNatVsGetlist({}, { signal }));
-}
-
-function loadClients(signal: AbortSignal) {
-  return getClients(undefined, { signal });
 }
 
 async function loadUpnp(signal: AbortSignal) {

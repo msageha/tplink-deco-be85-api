@@ -4,6 +4,7 @@ import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
+import { readBeforeWrite, settingChangedError } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import { minutesToTime, routerMinutes } from "@/lib/time";
 import { useLoad } from "@/lib/useLoad";
@@ -22,8 +23,8 @@ interface AutoUpdateSetting {
   end: number;
 }
 
-async function loadAutoUpdate(signal: AbortSignal): Promise<AutoUpdateSetting> {
-  const result = await postAppCloudAutoUpgradeRead({}, { signal });
+async function loadAutoUpdate(signal?: AbortSignal): Promise<AutoUpdateSetting> {
+  const result = await postAppCloudAutoUpgradeRead({}, signal === undefined ? {} : { signal });
   if (!(isRecord(result) && typeof result["enable_auto_update"] === "boolean")) {
     throw new Error("auto update setting has no enable_auto_update");
   }
@@ -91,7 +92,19 @@ export function AutoUpdateCard() {
         ? `新しい版があると、毎日 ${windowLabel(next)} の間に自動で更新します。更新中の数分はインターネットが使えなくなります。`
         : "新しい版があっても自動では更新しません。この画面か Deco アプリで更新してください。",
       destructive: false,
-      send: () => postAppCloudAutoUpgradeWrite({ params: autoUpdateParams(next) }),
+      // 変えていない項目も画面に出していた値で送るので、送る直前に読み直し、ほかで変わっていたら送らずに読み直させる。
+      send: async () => {
+        const latest = await readBeforeWrite(() => loadAutoUpdate());
+        if (
+          latest.enabled !== current.enabled ||
+          latest.begin !== current.begin ||
+          latest.end !== current.end
+        ) {
+          reload();
+          throw settingChangedError("auto update setting");
+        }
+        return postAppCloudAutoUpgradeWrite({ params: autoUpdateParams(next) });
+      },
     });
   }
 
@@ -129,7 +142,6 @@ export function AutoUpdateCard() {
                 ))}
               </select>
             </label>
-            {/* オン・オフだけを変えるときは、読んだ時間帯をそのまま送り直す */}
             <EnableSwitch
               enabled={setting.enabled}
               label="自動更新"

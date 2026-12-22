@@ -5,7 +5,7 @@ import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { isOutcomeUnknown } from "@/lib/errors";
+import { isOutcomeUnknown, readBeforeWrite, settingChangedError } from "@/lib/errors";
 import {
   type BandLimits,
   bandSettings,
@@ -18,6 +18,7 @@ import {
   loadGuestLimits,
   mbps,
   parseLimit,
+  sameLimits,
   UNLIMITED,
 } from "@/lib/guestLimits";
 import { useLoad } from "@/lib/useLoad";
@@ -44,7 +45,10 @@ function GuestLimitsForm({
   const [upstream, setUpstream] = useState<string | null>(null);
   const down = parseLimit(downstream);
   const up = parseLimit(upstream);
-  const limitValid = !limitEnabled || (down.ok && up.ok);
+  // 入力し直していない上限は帯域ごとの今の値を送るので、上限を付けていなかった帯域の 0 もここで止める。
+  const downValid = down.ok && bands.every(({ limits }) => (down.kbps ?? limits.downstream) > 0);
+  const upValid = up.ok && bands.every(({ limits }) => (up.kbps ?? limits.upstream) > 0);
+  const limitValid = !limitEnabled || (downValid && upValid);
   const target: GuestLimitTarget = {
     duration,
     isolation,
@@ -107,7 +111,7 @@ function GuestLimitsForm({
               <label htmlFor={`${id}-down`}>下り</label>
               <input
                 aria-describedby={limitValid ? undefined : `${id}-error`}
-                aria-invalid={!down.ok}
+                aria-invalid={!downValid}
                 className="field w-24 tabular-nums"
                 id={`${id}-down`}
                 inputMode="numeric"
@@ -120,7 +124,7 @@ function GuestLimitsForm({
               <label htmlFor={`${id}-up`}>上り</label>
               <input
                 aria-describedby={limitValid ? undefined : `${id}-error`}
-                aria-invalid={!up.ok}
+                aria-invalid={!upValid}
                 className="field w-24 tabular-nums"
                 id={`${id}-up`}
                 inputMode="numeric"
@@ -157,10 +161,6 @@ export function GuestLimits() {
   } | null>(null);
 
   function save(bands: BandLimits[], target: GuestLimitTarget) {
-    const writes = bands.flatMap(({ band, limits }) => {
-      const settings = bandSettings(limits, target);
-      return Object.keys(settings).length > 0 ? [{ band, settings }] : [];
-    });
     const bandNames = bands.map(({ band }) => BAND_LABELS[band]).join("・");
     setPartial(null);
     request({
@@ -168,8 +168,17 @@ export function GuestLimits() {
       description: `ゲスト Wi-Fi (${bandNames}) を、${describeTarget(target)}にします。ゲスト Wi-Fi につないでいる機器は一度切れます。`,
       confirmLabel: "変える",
       destructive: false,
+      // 入力し直していない上限は画面に出していた値で送るので、送る直前に読み直し、ほかで変わっていたら送らずに読み直させる。
       // 帯域ごとに順に送る。途中で失敗したら、反映した帯域を知らせて読み直す (失敗は、確認のダイアログの結果でも知らせる)。
       send: async () => {
+        if (!sameLimits(await readBeforeWrite(() => loadGuestLimits()), bands)) {
+          reload();
+          throw settingChangedError("guest Wi-Fi limits");
+        }
+        const writes = bands.flatMap(({ band, limits }) => {
+          const settings = bandSettings(limits, target);
+          return Object.keys(settings).length > 0 ? [{ band, settings }] : [];
+        });
         const applied: WifiBand[] = [];
         for (const { band, settings } of writes) {
           try {

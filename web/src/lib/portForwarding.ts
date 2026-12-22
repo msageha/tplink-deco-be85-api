@@ -1,4 +1,3 @@
-import type { ClientDevice } from "@/api/generated";
 import { isIpv4 } from "@/lib/address";
 import { decodeBase64Text, encodeBase64Text } from "@/lib/base64";
 import { isRecord } from "@/lib/record";
@@ -134,15 +133,6 @@ export function portForwardingParams(input: PortForwardingInput): Record<string,
     internal_ip: input.internalIp.trim(),
     internal_port: internalPort === "" ? externalPort : internalPort,
   };
-}
-
-/** 機器の IP アドレスから、機器の名前を引く */
-export function deviceNames(clients: ClientDevice[]): Map<string, string> {
-  return new Map(
-    clients.flatMap((client) =>
-      client.ip && client.name ? [[client.ip, client.name] as const] : [],
-    ),
-  );
 }
 
 export const PROTOCOL_LABELS: Record<Protocol, string> = {

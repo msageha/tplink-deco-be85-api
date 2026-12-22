@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 
 import {
-  getClients,
   getNetworkWan,
   postAppDhcpDhcpInfoRead,
   postAppNetworkWanDohdotRead,
 } from "@/api/generated";
 import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
+import { deviceNames, loadClients } from "@/lib/clients";
 import { isRecord } from "@/lib/record";
 import { useLoad } from "@/lib/useLoad";
 
@@ -17,10 +17,6 @@ const ENCRYPTED_DNS_LABELS: Record<string, string> = { doh: "DNS over HTTPS", do
 function text(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
   return typeof value === "string" && value !== "" ? value : null;
-}
-
-function loadClients(signal: AbortSignal) {
-  return getClients(undefined, { signal });
 }
 
 async function loadDnsDhcp(signal: AbortSignal) {
@@ -86,13 +82,8 @@ export function DnsDhcp() {
   const { state, reload } = useLoad(loadDnsDhcp);
   // 機器の名前は、DNS の宛先が家の中の機器 (Pi-hole など) のときに添えるだけなので、別に読み、読めたときだけ使う。
   const clients = useLoad(loadClients);
-  const names = new Map(
-    clients.state.status === "ok"
-      ? clients.state.data.flatMap((client) =>
-          client.ip && client.name ? [[client.ip, client.name] as const] : [],
-        )
-      : [],
-  );
+  const names =
+    clients.state.status === "ok" ? deviceNames(clients.state.data) : new Map<string, string>();
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">

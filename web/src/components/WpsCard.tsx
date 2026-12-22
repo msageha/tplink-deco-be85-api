@@ -4,7 +4,7 @@ import { postAppWpsStateSet, postAppWpsStatusGet } from "@/api/generated";
 import { ProblemText } from "@/components/ProblemText";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { describeProblem, type Problem } from "@/lib/errors";
+import { describeProblem, isOutcomeUnknown, type Problem, readBeforeWrite } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import { wait } from "@/lib/wait";
 
@@ -54,7 +54,7 @@ async function readWps(signal: AbortSignal): Promise<WpsNode[]> {
 
 /** すべての Deco で WPS の受付を始める */
 async function startWps(signal: AbortSignal): Promise<unknown> {
-  const nodes = await readWps(signal);
+  const nodes = await readBeforeWrite(() => readWps(signal));
   return postAppWpsStateSet(
     {
       params: {
@@ -83,6 +83,53 @@ async function watchWps(onChange: (session: Session) => void, signal: AbortSigna
   }
 }
 
+/** 受付が終わるまで見守る。読めなくなったら、その失敗を onChange に渡す (ページを離れて中断したときは渡さない) */
+function follow(onChange: (session: Session) => void, signal: AbortSignal) {
+  watchWps(onChange, signal).catch((error: unknown) => {
+    if (!signal.aborted) {
+      onChange({ status: "failed", problem: describeProblem(error) });
+    }
+  });
+}
+
+/** 受付が始まっていれば、残りの時間を出して見守る */
+async function followIfScanning(onChange: (session: Session) => void, signal: AbortSignal) {
+  try {
+    const scanning = (await readWps(signal)).filter((node) => node.state === "scanning");
+    if (scanning.length > 0) {
+      onChange({
+        status: "scanning",
+        remaining: Math.max(...scanning.map((node) => node.remaining)),
+      });
+      follow(onChange, signal);
+    }
+  } catch (error) {
+    if (!signal.aborted) {
+      onChange({ status: "failed", problem: describeProblem(error) });
+    }
+  }
+}
+
+/**
+ * 受付を始めて見守る。始められたかは呼び出し元 (確認のダイアログ) に返し、始まった後の状態は onChange に渡す。
+ * 結果が分からない失敗 (応答が届かないなど) では始まったかもしれないので、送り直さずに状態を読み、受付中なら見守る。
+ * その読み取りを終えてから失敗を返すので、確認のダイアログが閉じた後に、この読み取りが次の受付の表示を書き換えない。
+ */
+async function beginWps(onChange: (session: Session) => void, signal: AbortSignal) {
+  let started: unknown;
+  try {
+    started = await startWps(signal);
+  } catch (error) {
+    if (isOutcomeUnknown(error) && !signal.aborted) {
+      await followIfScanning(onChange, signal);
+    }
+    throw error;
+  }
+  onChange({ status: "scanning", remaining: SCANNING_SECONDS });
+  follow(onChange, signal);
+  return started;
+}
+
 /** WPS のボタンで機器をつなぐ (プリンターなど、パスワードを入れにくい機器向け) */
 export function WpsCard() {
   const [session, setSession] = useState<Session>({ status: "idle" });
@@ -98,18 +145,10 @@ export function WpsCard() {
         "2 分の間、Deco が WPS の接続を受け付けます。その間に、つなぎたい機器の WPS ボタンを押してください。この間は、近くにある機器なら WPS でつなげるようになります。",
       confirmLabel: "受付を始める",
       destructive: false,
-      // 受付を始められたかは確認のダイアログの結果で知らせ、始まった後の残り時間はこのカードで知らせる。
-      send: async () => {
+      send: () => {
         const current = new AbortController();
         controller.current = current;
-        const started = await startWps(current.signal);
-        setSession({ status: "scanning", remaining: SCANNING_SECONDS });
-        watchWps(setSession, current.signal).catch((error: unknown) => {
-          if (!current.signal.aborted) {
-            setSession({ status: "failed", problem: describeProblem(error) });
-          }
-        });
-        return started;
+        return beginWps(setSession, current.signal);
       },
     });
   }

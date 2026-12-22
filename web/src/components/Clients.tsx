@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import {
   type ClientDevice,
-  getClients,
   getClientsBlocked,
   postLuciClientBlackListBlock,
   postLuciClientBlackListUnblock,
@@ -15,6 +14,7 @@ import { Reservations } from "@/components/Reservations";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { encodeBase64Text } from "@/lib/base64";
+import { loadClients } from "@/lib/clients";
 import { formatRate } from "@/lib/format";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
@@ -44,10 +44,6 @@ const CLIENT_TYPE_LABELS: Record<string, string> = {
 };
 
 // 2 つの一覧は別の API なので別に読み、片方の失敗でもう片方を隠さない。
-function loadClients(signal: AbortSignal) {
-  return getClients(undefined, { signal });
-}
-
 function loadBlockedClients(signal: AbortSignal) {
   return getClientsBlocked({ signal });
 }

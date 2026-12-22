@@ -6,6 +6,7 @@ import { LoadView } from "@/components/LoadView";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
+import { readBeforeWrite } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import { useLoad } from "@/lib/useLoad";
 
@@ -50,10 +51,6 @@ async function readQos(signal?: AbortSignal): Promise<QosSetting> {
   };
 }
 
-function loadQos(signal: AbortSignal) {
-  return readQos(signal);
-}
-
 function modeLabel(mode: string): string {
   return MODE_LABELS[mode] ?? mode;
 }
@@ -64,7 +61,7 @@ function modeLabel(mode: string): string {
  * 読んだ後に Deco アプリで変わったモードの設定を巻き戻さない。
  */
 async function selectMode(id: string): Promise<unknown> {
-  const { rawModes } = await readQos();
+  const { rawModes } = await readBeforeWrite(() => readQos());
   return postAppSmartNetworkAppQosSet({
     params: {
       dpi_qos_mode_info: rawModes.map((entry) =>
@@ -121,7 +118,7 @@ function ModeForm({ setting, onSave }: { setting: QosSetting; onSave: (id: strin
 
 /** 混み合ったときに優先する通信 (QoS)。Deco アプリの「QoS」と同じ設定 */
 export function QosCard() {
-  const { state, reload } = useLoad(loadQos);
+  const { state, reload } = useLoad(readQos);
   const { request, result, dialog } = useConfirmedWrite(reload);
 
   function toggle(enabled: boolean) {

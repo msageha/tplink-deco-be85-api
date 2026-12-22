@@ -61,8 +61,8 @@ export interface BandLimits {
 }
 
 /** ゲストを別扱いしない (ほかの帯域とまとめて切り替える) 帯域ごとの、ゲストの使わせ方 */
-export async function loadGuestLimits(signal: AbortSignal): Promise<BandLimits[]> {
-  const wlan = await postAppWirelessWlanRead({}, { signal });
+export async function loadGuestLimits(signal?: AbortSignal): Promise<BandLimits[]> {
+  const wlan = await postAppWirelessWlanRead({}, signal === undefined ? {} : { signal });
   if (!isRecord(wlan)) {
     throw new Error("Wi-Fi setting is not an object");
   }
@@ -156,5 +156,16 @@ export function differs(bands: BandLimits[], first: GuestLimitSetting): boolean 
       limits.limitEnabled !== first.limitEnabled ||
       limits.downstream !== first.downstream ||
       limits.upstream !== first.upstream,
+  );
+}
+
+/** 2 回読んだ帯域ごとの設定が同じか。期間の残りは時間で減るので比べない */
+export function sameLimits(left: BandLimits[], right: BandLimits[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return other !== undefined && other.band === item.band && !differs([other], item.limits);
+    })
   );
 }

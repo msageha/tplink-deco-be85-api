@@ -1,5 +1,6 @@
 import { postAppWirelessMloNetworkRead, postAppWirelessMloNetworkWrite } from "@/api/generated";
 import { encodeBase64Text } from "@/lib/base64";
+import { readBeforeWrite } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 
 // このページから送る MLO の変更の順番 (前の変更が終わってから、次の変更の読み取りを始める)。
@@ -37,7 +38,7 @@ export interface MloBands {
  */
 export function updateMlo(patch: MloPatch): Promise<unknown> {
   const run = queue.then(async () => {
-    const { band_list: _, ...current } = await readMlo();
+    const { band_list: _, ...current } = await readBeforeWrite(() => readMlo());
     const { ssid, password, ...rest } = patch;
     return postAppWirelessMloNetworkWrite({
       params: {
