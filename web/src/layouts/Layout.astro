@@ -16,6 +16,7 @@ const pages = [
   { path: "", label: "ホーム", icon: "dashboard" },
   { path: "clients/", label: "機器", icon: "clients" },
   { path: "wireless/", label: "Wi-Fi", icon: "wireless" },
+  { path: "network/", label: "ネットワーク", icon: "network" },
   { path: "system/", label: "メンテナンス", icon: "system" },
   { path: "operations/", label: "上級者向け", icon: "operations" },
 ] as const;
@@ -84,13 +85,13 @@ const links = pages.map((page) => ({ ...page, href: `${base}${page.path}` }));
       aria-label="ページ"
       class="fixed inset-x-0 bottom-0 z-30 border-slate-200 border-t bg-white/95 px-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden dark:border-slate-800 dark:bg-slate-900/95"
     >
-      <ul class="grid grid-cols-5">
+      <ul class="grid grid-cols-6">
         {
           links.map(({ href, label, icon }) => (
             <li>
               <a
                 aria-current={current === href ? "page" : undefined}
-                class="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[13px] tracking-tight text-slate-500 aria-[current=page]:font-semibold aria-[current=page]:text-sky-700 dark:text-slate-400 dark:aria-[current=page]:text-sky-400"
+                class="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] tracking-tighter whitespace-nowrap text-slate-500 aria-[current=page]:font-semibold aria-[current=page]:text-sky-700 dark:text-slate-400 dark:aria-[current=page]:text-sky-400"
                 href={href}
               >
                 <NavIcon name={icon} />

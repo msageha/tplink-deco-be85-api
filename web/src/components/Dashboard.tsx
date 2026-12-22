@@ -5,6 +5,7 @@ import { Details } from "@/components/Details";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
 import { RefreshStatus } from "@/components/RefreshStatus";
+import { SpeedTestCard } from "@/components/SpeedTestCard";
 import { formatUsage } from "@/lib/format";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
@@ -248,6 +249,8 @@ export function Dashboard() {
           );
         }}
       </LoadView>
+      {/* 回線の速さはダッシュボードと別の API で読む。ダッシュボードが読めないときも測れるよう、外に置く */}
+      <SpeedTestCard />
     </div>
   );
 }

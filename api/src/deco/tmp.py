@@ -595,7 +595,8 @@ class TmpClient:
         Deco アプリと同じ TMP の経路で書く。settings の名前は luci の read の形 (`GET /api/wireless`)
         に合わせ、TMP の形に置き換えて送る: ssid / password は平文を受け取って base64 にし、
         channel / channel_width / mode は band の radio (channel / htmode / hwmode) に書く。
-        TMP が文字列で持つ数値 (channel・access_duration・bandwidth_limit の上限) は文字列にする。
+        TMP が文字列で持つ数値 (channel・access_duration) は文字列にする。bandwidth_limit の上限は、
+        TMP が文字列で返すが数値で送る (文字列で送ると、ルーターが Lua の比較で失敗して拒む)。
         """
         params: dict[str, Any] = {}
         network_settings: dict[str, Any] = {}
@@ -607,10 +608,6 @@ class TmpClient:
                 network_settings[key] = b64encode(value.encode()).decode()
             elif key == "access_duration":
                 network_settings[key] = str(value)
-            elif key == "bandwidth_limit":
-                network_settings[key] = {
-                    k: v if k == "enable" else str(v) for k, v in value.items()
-                }
             else:
                 network_settings[key] = value
         if network_settings:

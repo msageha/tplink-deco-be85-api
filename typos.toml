@@ -8,3 +8,8 @@ locale = "en-us"
 # Renovate の option 名で、英綴りのまま書く必要がある
 [default.extend-identifiers]
 minimumReleaseAgeBehaviour = "minimumReleaseAgeBehaviour"
+
+# 通信規格の名前 (Universal Plug and Play) の表記。typos は大小文字の境目で分けて Pn を誤りと読む
+UPnP = "UPnP"
+# Deco の WPS の状態 (wps/status/get) の項目名。ルーターが返す名前なので綴りを変えられない
+remaing_time = "remaing_time"

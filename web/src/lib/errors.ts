@@ -11,7 +11,21 @@ const INTERNAL_SERVER_ERROR = 500;
 const BAD_GATEWAY = 502;
 const GATEWAY_TIMEOUT = 504;
 
+/** 書き込みを送る前に止めた失敗。ルーターの状態は変わっていないので、結果が分からない失敗 (isOutcomeUnknown) にしない */
+class NotSentError extends Error {
+  /** 詳しくない人に向けた文 */
+  readonly summary: string;
+
+  constructor(message: string, { summary, cause }: { summary: string; cause?: unknown }) {
+    super(message, { cause });
+    this.summary = summary;
+  }
+}
+
 function summarize(error: unknown): string {
+  if (error instanceof NotSentError) {
+    return error.summary;
+  }
   // fetch の TypeError は、API のサーバーと通信できなかった (要求が届かなかったか、応答を受け取る前に切れた) ことを表す。
   if (error instanceof TypeError) {
     return "サーバーと通信できませんでした。この機器がネットワークにつながっているか確かめてください。";
@@ -70,4 +84,27 @@ export function isOutcomeUnknown(error: unknown): boolean {
     (error.status >= BAD_REQUEST && error.status < INTERNAL_SERVER_ERROR) ||
     (error.status === BAD_GATEWAY && typeof error.routerErrorCode === "number");
   return !rejected;
+}
+
+/**
+ * 書き込みの直前の読み取り (今の値を読んで、変えない項目をそろえるなど)。失敗は書き込みを送る前の失敗にし、
+ * 結果が分からない失敗として読み直させない (読み直すと、画面の入力が読み直した値で作り直されて消える)。
+ */
+export async function readBeforeWrite<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    throw new NotSentError(errorMessage(error), { summary: summarize(error), cause: error });
+  }
+}
+
+/**
+ * 書き込む直前に読み直した設定が、画面に出していた値から変わっていたので、書き込まなかったことを表す失敗。
+ * 画面の値をもとに組んだ書き込みで、ほかで変えた設定を巻き戻さないために投げる。what は変わっていた設定 (英語)。
+ */
+export function settingChangedError(what: string): Error {
+  return new NotSentError(`${what} changed after it was loaded`, {
+    summary:
+      "画面を開いた後に、ほかの画面か Deco アプリで設定が変わっていました。読み直した今の値を確かめて、もう一度操作してください。",
+  });
 }

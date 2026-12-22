@@ -3,13 +3,14 @@ import { type SubmitEvent, useRef, useState } from "react";
 import {
   postWireless,
   postWirelessConfig,
-  type WifiBand,
   type WifiNetwork,
   type WifiNetworkConfig,
+  type WirelessSettings,
 } from "@/api/generated";
 import { EnableSwitch } from "@/components/EnableSwitch";
 import type { Write } from "@/components/useConfirmedWrite";
 import { WifiNetworkView } from "@/components/WifiNetworkView";
+import { updateMlo } from "@/lib/mlo";
 import {
   BAND_LABELS,
   diffSettings,
@@ -18,7 +19,32 @@ import {
   readNetwork,
   securityLabel,
   ssidLabel,
+  type WifiBandKey,
 } from "@/lib/wifi";
+
+// Wi-Fi の名前 (SSID) の上限 (バイト)。
+const MAX_SSID_BYTES = 32;
+
+// MLO は帯域の Wi-Fi と別の操作 (家族用だけ) で書く。帯域の Wi-Fi は、band と network を指定する API で書く。
+function sendEnable(band: WifiBandKey, network: WifiNetwork, enable: boolean): Promise<unknown> {
+  return band === "mlo" ? updateMlo({ enable }) : postWireless({ band, network, enable });
+}
+
+function sendSettings(
+  band: WifiBandKey,
+  network: WifiNetwork,
+  settings: WirelessSettings,
+): Promise<unknown> {
+  if (band !== "mlo") {
+    return postWirelessConfig({ band, network, settings });
+  }
+  const { ssid, password, enable_hide_ssid: hidden } = settings;
+  return updateMlo({
+    ...(typeof ssid === "string" ? { ssid } : {}),
+    ...(typeof password === "string" ? { password } : {}),
+    ...(typeof hidden === "boolean" ? { enable_hide_ssid: hidden } : {}),
+  });
+}
 
 /** 帯域の 1 つの Wi-Fi の表示と、有効・無効の切り替えと名前・パスワードの変更 */
 export function WifiNetworkSettings({
@@ -27,7 +53,7 @@ export function WifiNetworkSettings({
   current,
   onWrite,
 }: {
-  band: WifiBand;
+  band: WifiBandKey;
   network: WifiNetwork;
   current: WifiNetworkConfig;
   onWrite: (write: Write) => void;
@@ -62,7 +88,7 @@ export function WifiNetworkSettings({
       }`,
       confirmLabel: `${action}にする`,
       destructive: currentlyEnabled,
-      send: () => postWireless({ band, network, enable: !currentlyEnabled }),
+      send: () => sendEnable(band, network, !currentlyEnabled),
     });
   }
 
@@ -101,7 +127,7 @@ export function WifiNetworkSettings({
       destructive: false,
       // 自動更新や書き込み後の読み直しはフォームを残すので、送れたときに閉じる。
       send: async () => {
-        const updated = await postWirelessConfig({ band, network, settings });
+        const updated = await sendSettings(band, network, settings);
         closeEdit();
         return updated;
       },
@@ -139,6 +165,14 @@ export function WifiNetworkSettings({
               defaultValue={editBase.ssid}
               id={`${idPrefix}-ssid`}
               name="ssid"
+              // 名前の上限は Wi-Fi の規格の 32 バイトで、文字数ではないので maxLength では表せない。
+              onChange={(event) =>
+                event.currentTarget.setCustomValidity(
+                  new TextEncoder().encode(event.currentTarget.value).length > MAX_SSID_BYTES
+                    ? "名前が長すぎます。英数字なら 32 文字、日本語なら 10 文字程度までにしてください"
+                    : "",
+                )
+              }
               ref={ssidInput}
               required={true}
             />
@@ -149,8 +183,11 @@ export function WifiNetworkSettings({
               autoComplete="new-password"
               className="field"
               id={`${idPrefix}-password`}
+              // WPA のパスワードは 8〜63 文字。
+              maxLength={63}
+              minLength={8}
               name="password"
-              placeholder="変えないときは空のまま"
+              placeholder="変えないときは空のまま (8〜63 文字)"
               type="password"
             />
           </div>

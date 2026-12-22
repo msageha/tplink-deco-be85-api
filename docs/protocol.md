@@ -103,9 +103,31 @@ LED・`upnp`・QoS・HomeShield・Wi-Fi など。分割された応答を含む)
 
 - TMP の `wireless/wlan/write` で guest の `enable` を切り替えると反映される (band ごと・複数 band の同時)。
 - 同じ opcode で次の項目を今の値のまま書くと、受け付けられて値が保たれる: host の `enable`・`enable_hide_ssid`、
-  guest の `ssid`・`encryption_mode`・`enable_wpa3`・`host_isolation`・`access_duration`・`bandwidth_limit`
-  (`enable` と上限)、radio の `channel`・`htmode`・`hwmode`。値を変えたときの反映は確かめていない。
+  guest の `ssid`・`encryption_mode`・`enable_wpa3`、radio の `channel`・`htmode`・`hwmode`。
+- 同じ opcode で guest の `access_duration` (秒。-1 は無期限)・`host_isolation`・`bandwidth_limit` を変えると反映される。
+  `access_duration` は文字列で送っても受け付ける。`bandwidth_limit` の上限は read では文字列で返るが、
+  文字列で送ると `attempt to compare string with number` の Lua 例外で拒まれ、数値なら受け付けられる。
+  `bandwidth_limit` は `enable`・`downstream_bandwidth`・`upstream_bandwidth` の 3 つがそろっていないと
+  `attempt to compare nil with number` で拒まれる。拒まれた write は、同じ要求のほかの項目も反映しない。
 - luci の `wireless?form=beamforming`・`ieee80211r` の write は、今の値のまま書くと受け付けられる。
 - luci の `wireless?form=wlan` の write は、guest の書き込みを HTTP 500 で落とす。
+- TMP の `wireless/mlo_network/write` は `mlo` の全項目 (read の `band_list` を除く) を送ると反映される。
+  `{"mlo": {"band": [...]}}` のように一部だけを送ると受け付けるが、MLO が無効になり `band` が空になる。
+- TMP の `wireless/wifi_schedule/write` は、どの params (止める指定を含む) でも `finalize` の error で拒まれる。
+- TMP の `wps/state/set` は `{"wps_list": [{"device_id": <wps/status/get の device_id>, "wps_state": "scanning"}]}`
+  で WPS の受付を始め、`wps/status/get` の `wps_state` が `scanning` になり、`remaing_time` が 120 秒から減る。
+  `wps_state` を `active` にしても受付は始まらず、luci 形の `{"dev", "state": "pbc"}` は `invalid args` で拒まれる。
+- TMP の `nat/vs/add` は `protocol`・`service_type` を小文字 (`tcp`・`custom`) で受け付け、追加した `port_forwarding_id`
+  を返す。`nat/vs/remove` は `{"port_forwarding_id"}` で消える。
+- TMP の `device/led/write` は `{"enable": false}` だけでは夜間の設定 (`enable_night_mode`) が残るので、
+  消すときは `enable_night_mode: false` も送る。`time_begin`・`time_end` は 0 時からの分の数値。
+- TMP の `cloud/auto_upgrade/write` は、read が文字列で返す `time_begin`・`time_end` を数値で送らないと
+  `attempt to compare number with string` の Lua 例外で拒む。
+- Deco アプリの QoS は `smart_network/app_qos` の設定で、`tm_qos` はアプリの操作で変わらない。
+  TMP の `tm_qos/write` は、どの文字列の `qos_mode` も受け付けて read でそのまま返す。
+- TMP の `smart_network/app_qos/set` は、`{"dpi_qos_mode_info": [...]}` で優先するモードを変える (各モードは
+  read の項目のまま、`selected` と `priority` だけを変えて送る)。`{"enable": false}` で QoS を止め、
+  `smart_network/bandwidth` の `enable` も一緒に `false` になる (Deco アプリで QoS を止めたときと同じ)。
+- `client/traffic_stat` の `list` と `GET /api/clients` の `up_speed`・`down_speed` は同じ値で、単位は kbps。
 
 ほかの write は実機で確かめていません。

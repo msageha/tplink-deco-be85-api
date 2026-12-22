@@ -1,0 +1,15 @@
+---
+import { DnsDhcp } from "@/components/DnsDhcp";
+import { PortForwarding } from "@/components/PortForwarding";
+import { QosCard } from "@/components/QosCard";
+import Layout from "@/layouts/Layout.astro";
+---
+
+<Layout title="ネットワーク" description="インターネットからの接続を家の中の機器に通す設定 (ポート開放と UPnP)、混み合ったときに優先する通信 (QoS) の設定と、DNS・IP アドレスの割り当ての確認ができます。" caution="ポートを開けると、インターネットのだれでもその機器に接続を試みられます。必要なポートと機器だけを開けてください。">
+  <!-- 各カードは別の island (display: contents の astro-island) なので、margin で空ける space-y は効かず、grid の gap で空ける -->
+  <div class="grid gap-4">
+    <PortForwarding client:load />
+    <QosCard client:load />
+    <DnsDhcp client:load />
+  </div>
+</Layout>

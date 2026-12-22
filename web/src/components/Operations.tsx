@@ -1,34 +1,41 @@
-import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { callApi } from "@/api/client";
-import { JsonView } from "@/components/JsonView";
+import { CurrentValues } from "@/components/CurrentValues";
 import { LoadView } from "@/components/LoadView";
-import { useConfirmedWrite } from "@/components/useConfirmedWrite";
-import { errorMessage } from "@/lib/errors";
-import { type ApiOperation, parseOperations } from "@/lib/operations";
-import { isRecord } from "@/lib/record";
+import { OperationForm, OperationKind } from "@/components/OperationForm";
+import { type OperationGroup, operationLabel, parseOperationGroups } from "@/lib/operations";
 import { useLoad } from "@/lib/useLoad";
 
-async function loadOperations(signal: AbortSignal) {
+async function loadGroups(signal: AbortSignal) {
   const response = await fetch("/openapi.json", { signal });
   if (!response.ok) {
     throw new Error(`${response.status}: failed to load /openapi.json`);
   }
-  return parseOperations(await response.json());
+  return parseOperationGroups(await response.json());
 }
 
-function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
+function matches(group: OperationGroup, needle: string): boolean {
+  return [
+    group.title,
+    group.tag,
+    group.luciPath,
+    ...group.operations.flatMap((operation) => [
+      operation.path,
+      operation.summary,
+      operation.description,
+    ]),
+  ].some((text) => text.toLowerCase().includes(needle));
+}
+
+function GroupBrowser({ groups }: { groups: OperationGroup[] }) {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const needle = query.trim().toLowerCase();
   const searching = needle !== "";
-  const matched = operations.filter((operation) =>
-    [operation.path, operation.summary, operation.description, operation.tag].some((text) =>
-      text.toLowerCase().includes(needle),
-    ),
-  );
-  const tags = [...new Set(matched.map((operation) => operation.tag))];
-  const selected = operations.find((operation) => operation.id === selectedId);
+  const matched = groups.filter((group) => matches(group, needle));
+  const tags = [...new Set(matched.map((group) => group.tag))];
+  const selected = groups.find((group) => group.id === selectedId);
 
   const listRef = useRef<HTMLElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -46,7 +53,7 @@ function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
       const target =
         id === null
           ? listRef.current?.querySelector<HTMLElement>(
-              `[data-operation-id="${CSS.escape(previous ?? "")}"]`,
+              `[data-group-id="${CSS.escape(previous ?? "")}"]`,
             )
           : detailRef.current?.querySelector<HTMLElement>("h2");
       target?.focus();
@@ -56,27 +63,32 @@ function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[22rem_1fr] lg:items-start">
       <section
-        aria-label="操作の一覧"
+        aria-label="機能の一覧"
         ref={listRef}
         className={`card space-y-3 lg:sticky lg:top-20 ${selected ? "hidden lg:block" : ""}`}
       >
         {/* 一覧は長いので、スクロールしても絞り込みの欄を上部に残す */}
         <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-4 -mt-4 space-y-1 rounded-t-2xl bg-white px-4 pt-4 pb-2 lg:static lg:m-0 lg:p-0 dark:bg-slate-900">
           <input
-            aria-label="path・説明・分類で絞り込み"
+            aria-label="機能の名前・path・説明で絞り込み"
             className="field w-full"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="path・説明・分類で絞り込み"
+            placeholder="機能の名前・path・説明で絞り込み"
             type="search"
             value={query}
           />
           <p className="muted text-sm">
-            {matched.length} / {operations.length} 件{searching ? "" : "・分類を押すと開きます"}
+            {matched.length} / {groups.length} 件{searching ? "" : "・分類を押すと開きます"}
           </p>
         </div>
         <div className="space-y-1 lg:max-h-[calc(100dvh-14rem)] lg:overflow-y-auto">
+          {matched.length === 0 ? (
+            <p className="muted px-2 py-3 text-sm">
+              条件に合う機能はありません。絞り込みの言葉を見直してください。
+            </p>
+          ) : null}
           {tags.map((tag) => {
-            const inTag = matched.filter((operation) => operation.tag === tag);
+            const inTag = matched.filter((group) => group.tag === tag);
             return (
               // 絞り込み中はすべて開く。key に絞り込み中かを入れ、切り替わったら開閉を作り直す。
               <details key={`${tag}:${searching}`} open={searching}>
@@ -85,18 +97,17 @@ function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
                   {tag} <span className="muted font-normal text-sm">({inTag.length})</span>
                 </summary>
                 <ul className="space-y-0.5 pb-2">
-                  {inTag.map((operation) => (
-                    <li key={operation.id}>
+                  {inTag.map((group) => (
+                    <li key={group.id}>
                       <button
-                        aria-pressed={operation.id === selectedId}
-                        data-operation-id={operation.id}
+                        aria-pressed={group.id === selectedId}
+                        data-group-id={group.id}
                         className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 aria-pressed:bg-sky-100 pointer-fine:min-h-9 dark:aria-pressed:bg-sky-950 dark:hover:bg-slate-800"
-                        onClick={() => select(operation.id)}
-                        title={operation.summary}
+                        onClick={() => select(group.id)}
                         type="button"
                       >
-                        <OperationKind operation={operation} />
-                        <span className="break-all font-mono">{operation.path}</span>
+                        <GroupKind group={group} />
+                        <span className="break-all font-mono">{group.title}</span>
                       </button>
                     </li>
                   ))}
@@ -110,269 +121,132 @@ function OperationBrowser({ operations }: { operations: ApiOperation[] }) {
         // min-w-0: grid の列は既定で中身の最小幅より縮まないので、長い行の応答がページ全体を横に広げないようにする。
         <div className="min-w-0 space-y-3" ref={detailRef}>
           <button className="button lg:hidden" onClick={() => select(null)} type="button">
-            ← 操作の一覧へ
+            ← 機能の一覧へ
           </button>
-          {/* 操作を選び直したら、入力と結果を新しい操作のものに作り直す。 */}
-          <OperationForm key={selected.id} operation={selected} />
+          {/* 機能を選び直したら、読み込みと入力を新しい機能のものに作り直す。 */}
+          <GroupDetail group={selected} key={selected.id} />
         </div>
       ) : (
-        <p className="muted hidden text-sm lg:block">左の一覧から操作を選んでください。</p>
+        <p className="muted hidden text-sm lg:block">左の一覧から機能を選んでください。</p>
       )}
     </div>
   );
 }
 
-function OperationKind({ operation }: { operation: ApiOperation }) {
-  if (operation.readOnly) {
+/** 一覧での機能の印。今の値を編集できるか、見るだけか、操作を呼ぶだけか */
+function GroupKind({ group }: { group: OperationGroup }) {
+  if (group.write !== null) {
+    return <span className="badge badge-ok shrink-0">編集</span>;
+  }
+  if (group.read !== null) {
     return (
       <span className="badge shrink-0 bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-        読取
+        表示
       </span>
     );
   }
-  return operation.requiresConfirm ? (
-    <span className="badge shrink-0 bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
-      要確認
-    </span>
-  ) : (
-    <span className="badge badge-warn shrink-0">書込</span>
+  return <span className="badge badge-off shrink-0">操作</span>;
+}
+
+/**
+ * 1 つの機能。入力の要らない読み取りの操作 (read) は開いたときに呼んで今の値を出し、
+ * その値を書き込む操作 (write) は今の値の編集から使わせる。ほかの操作は個別の入力欄で呼ばせる。
+ */
+function GroupDetail({ group }: { group: OperationGroup }) {
+  const { read, write } = group;
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      read === null
+        ? Promise.resolve(null)
+        : callApi({
+            method: read.method,
+            path: read.path,
+            query: new URLSearchParams(),
+            body: undefined,
+            signal,
+          }),
+    [read],
   );
-}
-
-type CallResult = { ok: true; data: unknown } | { ok: false; message: string };
-
-/** 入力された query parameter。空の欄は送らない (API の既定値を使う) */
-function queryParameters(form: FormData): URLSearchParams {
-  const query = new URLSearchParams();
-  for (const [name, value] of form) {
-    if (name !== "body" && typeof value === "string" && value !== "") {
-      query.set(name, value);
-    }
-  }
-  return query;
-}
-
-function parseJsonBody(
-  text: string,
-): { ok: true; value: unknown } | { ok: false; message: string } {
-  if (text.trim() === "") {
-    return { ok: true, value: undefined };
-  }
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch (error) {
-    return { ok: false, message: `JSON として読めません: ${errorMessage(error)}` };
-  }
-}
-
-/** confirm を求める操作は、確認のダイアログで承認したときだけ confirm: true を付けて送る */
-function withConfirm(operation: ApiOperation, body: unknown): unknown {
-  return operation.requiresConfirm && (body === undefined || isRecord(body))
-    ? { ...body, confirm: true }
-    : body;
-}
-
-function BodyField({
-  id,
-  value,
-  error,
-  requiresConfirm,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  error: string | null;
-  requiresConfirm: boolean;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <label className="block font-mono text-sm" htmlFor={id}>
-        body (JSON)
-      </label>
-      <textarea
-        aria-describedby={error === null ? undefined : `${id}-error`}
-        aria-invalid={error !== null}
-        className="field h-40 w-full font-mono text-sm"
-        id={id}
-        name="body"
-        onChange={(event) => onChange(event.target.value)}
-        spellCheck={false}
-        value={value}
-      />
-      {error === null ? null : (
-        <p className="text-red-700 text-sm dark:text-red-300" id={`${id}-error`}>
-          {error}
-        </p>
-      )}
-      {requiresConfirm ? (
-        <p className="muted text-sm">
-          confirm: true は、実行の確認で承認したときに付けて送ります。
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function CallResultView({ result }: { result: CallResult }) {
-  return result.ok ? (
-    <div className="space-y-1">
-      <p className="muted text-sm">応答</p>
-      <JsonView value={result.data} />
-    </div>
-  ) : (
-    <p className="text-red-700 text-sm dark:text-red-300" role="alert">
-      {result.message}
-    </p>
-  );
-}
-
-function OperationForm({ operation }: { operation: ApiOperation }) {
-  const [body, setBody] = useState(operation.hasBody ? "{}" : "");
-  const [bodyError, setBodyError] = useState<string | null>(null);
-  const [readResult, setReadResult] = useState<CallResult | null>(null);
-  const [reading, setReading] = useState(false);
-  const write = useConfirmedWrite();
-  const id = useId();
-  // 別の操作を選ぶとこのフォームは作り直されるので、読み取りの要求はフォームの寿命に合わせて中断する。
-  const readController = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    readController.current = controller;
-    return () => controller.abort();
-  }, []);
-
-  function read(query: URLSearchParams, sentBody: unknown) {
-    const signal = readController.current?.signal;
-    setReadResult(null);
-    setReading(true);
-    callApi({ method: operation.method, path: operation.path, query, body: sentBody, signal })
-      .then(
-        (data) => setReadResult({ ok: true, data }),
-        (error: unknown) => {
-          if (!signal?.aborted) {
-            setReadResult({ ok: false, message: errorMessage(error) });
-          }
-        },
-      )
-      .finally(() => setReading(false));
-  }
-
-  function requestWrite(query: URLSearchParams, sentBody: unknown) {
-    write.request({
-      title: `${operation.method} ${operation.path}`,
-      description: (
-        <div className="space-y-2">
-          <p>
-            {operation.requiresConfirm
-              ? "ネットワークを止めるか、元に戻せない操作です。実行しますか？"
-              : "ルーターの設定を変更します。実行しますか？"}
-          </p>
-          {operation.summary === "" ? null : <p className="muted">{operation.summary}</p>}
-          {operation.description === "" ? null : (
-            <p className="muted whitespace-pre-wrap">{operation.description}</p>
-          )}
-          {sentBody === undefined ? null : <JsonView value={sentBody} />}
-        </div>
+  const { state, reload } = useLoad(load);
+  // 開いたときに呼ぶ read も、入力欄 (params など) があれば、値を指定して呼べるよう個別にも出す。write も、今の値の
+  // 編集では送れない項目 (読み取りの結果に無い項目) を送れるよう個別に出す。
+  const others = group.operations.filter(
+    (operation) =>
+      !(
+        operation === read &&
+        operation.queryFields.length === 0 &&
+        (operation.body?.fields.length ?? 0) === 0
       ),
-      confirmLabel: "実行する",
-      // 汎用の画面では操作の影響を判断できないので、書き込みはどれも警告の色で確かめる。
-      destructive: true,
-      send: () =>
-        callApi({ method: operation.method, path: operation.path, query, body: sentBody }),
-    });
-  }
-
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (reading) {
-      return;
-    }
-    const parsed = operation.hasBody
-      ? parseJsonBody(body)
-      : { ok: true as const, value: undefined };
-    if (!parsed.ok) {
-      setBodyError(parsed.message);
-      return;
-    }
-    setBodyError(null);
-    const query = queryParameters(new FormData(event.currentTarget));
-    if (operation.readOnly) {
-      read(query, parsed.value);
-    } else {
-      requestWrite(query, withConfirm(operation, parsed.value));
-    }
-  }
-
-  // HTTP の成否だけを出し、成否の定型文は出さない。/api/raw などはルーターが拒否した応答も 200 の本文で返すので、
-  // 「完了しました」と出すと拒否を成功に見せてしまう。
-  // 上級者向けの画面なので、失敗は技術的な内容 (API の detail) をそのまま出す。結果が分からないときだけ、そう添える。
-  let writeResult: CallResult | null = null;
-  if (write.result?.ok === true) {
-    writeResult = { ok: true, data: write.result.data };
-  } else if (write.result?.ok === false) {
-    writeResult = {
-      ok: false,
-      message: write.result.outcomeUnknown
-        ? `反映されたか分かりません: ${write.result.problem.detail}`
-        : write.result.problem.detail,
-    };
-  }
-  const shownResult = operation.readOnly ? readResult : writeResult;
+  );
 
   return (
-    <section className="card space-y-4">
-      <div>
-        <h2 className="break-all font-mono font-semibold" tabIndex={-1}>
-          {operation.method} {operation.path}
+    <>
+      <section className="card space-y-1">
+        <h2 className="break-all font-mono font-semibold text-lg" tabIndex={-1}>
+          {group.title}
         </h2>
-        <p className="mt-1 text-sm">
-          <OperationKind operation={operation} /> {operation.summary}
+        <p className="muted break-all text-sm">
+          {group.tag}
+          {group.luciPath === "" ? null : <span className="font-mono"> ・ {group.luciPath}</span>}
         </p>
-        {operation.description === "" ? null : (
-          <p className="muted mt-2 whitespace-pre-wrap text-sm">{operation.description}</p>
-        )}
-      </div>
-      <form onSubmit={submit}>
-        {/* 実行中は入力を固定し、表示する応答と入力を対応させる */}
-        <fieldset className="space-y-3" disabled={reading}>
-          {operation.queryParameters.map((name) => (
-            <label className="flex items-center gap-2 text-sm" key={name}>
-              <span className="w-28 font-mono">{name}</span>
-              <input className="field" name={name} placeholder="省略可" />
-            </label>
-          ))}
-          {operation.hasBody ? (
-            <BodyField
-              error={bodyError}
-              id={`${id}-body`}
-              onChange={(value) => {
-                setBody(value);
-                setBodyError(null);
-              }}
-              requiresConfirm={operation.requiresConfirm}
-              value={body}
-            />
-          ) : null}
-          <button
-            className={operation.readOnly ? "button button-primary" : "button button-danger"}
-            type="submit"
-          >
-            {reading ? "実行中…" : "実行"}
-          </button>
-        </fieldset>
-      </form>
-      {shownResult === null ? null : <CallResultView result={shownResult} />}
-      {write.dialog}
-    </section>
+      </section>
+      {read === null ? null : (
+        <CurrentValues
+          dedicatedPage={group.dedicatedPage}
+          read={read}
+          reload={reload}
+          state={state}
+          title={group.title}
+          write={write}
+        />
+      )}
+      {others.length === 0 ? null : (
+        <section className="card space-y-3">
+          <h3 className="card-title">{read === null ? "操作" : "ほかの操作"}</h3>
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {others.map((operation) => (
+              <li className="py-1" key={operation.id}>
+                {/* 操作が 1 つだけの機能は、開く手間を省いて最初から入力欄を出す */}
+                <details className="group" open={others.length === 1 && read === null}>
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-1 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:hover:bg-slate-800">
+                    <span
+                      aria-hidden="true"
+                      className="muted transition-transform group-open:rotate-90"
+                    >
+                      ▶
+                    </span>
+                    <OperationKind operation={operation} />
+                    {/* catalog の操作の名前 (read など) は 1 語なので折らず、長い path だけを途中で折る */}
+                    <span
+                      className={`font-mono font-semibold text-sm ${operation.name === null ? "break-all" : "shrink-0 whitespace-nowrap"}`}
+                    >
+                      {operationLabel(operation)}
+                    </span>
+                    {operation.name === null ? null : (
+                      <span className="muted min-w-0 truncate text-sm">{operation.summary}</span>
+                    )}
+                  </summary>
+                  <div className="px-1 pt-2 pb-3">
+                    <OperationForm
+                      onPossibleChange={read === null ? undefined : reload}
+                      operation={operation}
+                    />
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
 
 export function Operations() {
-  const { state, reload } = useLoad(loadOperations);
+  const { state, reload } = useLoad(loadGroups);
   return (
     <LoadView onRetry={reload} state={state}>
-      {(operations) => <OperationBrowser operations={operations} />}
+      {(groups) => <GroupBrowser groups={groups} />}
     </LoadView>
   );
 }
