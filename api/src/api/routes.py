@@ -244,6 +244,13 @@ async def wireless_get(*, service: Service, tmp: TmpService) -> WirelessConfig:
                 cast("dict[str, Any]", settings).update(
                     {field: source[field] for field in fields if field in source}
                 )
+    # MLO の暗号化方式は luci にも TMP の wlan の read にも無く、MLO 専用の read だけが返す。
+    # MLO の無い機器で TMP を余計に呼ばないよう、luci が MLO の Wi-Fi を返したときだけ読む。
+    mlo_host = _object(wlan.get("mlo")).get(WifiNetwork.host)
+    if isinstance(mlo_host, dict):
+        mlo = _object((await tmp.run(tmp.client.get_mlo_network)).get("mlo"))
+        if "encryption_mode" in mlo:
+            cast("dict[str, Any]", mlo_host)["encryption_mode"] = mlo["encryption_mode"]
     return WirelessConfig.model_validate(wlan)
 
 

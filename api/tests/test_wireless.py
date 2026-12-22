@@ -18,6 +18,7 @@ from tests.strategies import as_json, json_values, merged
 # Deco アプリが Wi-Fi の設定の読み取りと書き込みに送る opcode。
 _WLAN_READ = 0x4009
 _WLAN_WRITE = 0x4008
+_MLO_NETWORK_READ = 0x43B0
 _BANDS = ["band2_4", "band5_1", "band6"]
 _NETWORKS = ["host", "guest"]
 # band の radio に書く設定と、TMP での名前。
@@ -599,6 +600,10 @@ def test_wireless_returns_plain_credentials_with_security_from_the_app_path(
             }
         },
     )
+    stack.app.respond_result(
+        _MLO_NETWORK_READ,
+        result={"mlo": {"ssid": _b64("Multi"), "encryption_mode": "wpa3"}},
+    )
 
     response = stack.api.get("/api/wireless")
 
@@ -621,3 +626,4 @@ def test_wireless_returns_plain_credentials_with_security_from_the_app_path(
     }
     assert body["mlo"]["host"]["ssid"] == "Multi"
     assert body["mlo"]["host"]["password"] == "mlo-pw"
+    assert body["mlo"]["host"]["encryption_mode"] == "wpa3"
