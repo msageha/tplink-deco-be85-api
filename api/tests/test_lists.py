@@ -216,6 +216,26 @@ def test_name_that_cannot_be_decoded_is_returned_unchanged(
     assert [c["name"] for c in response.json()] == [name]
 
 
+def test_deco_online_from_group_status_replaces_router_online_without_duplicate_key(
+    stack: Stack,
+) -> None:
+    """ルーターが online を返しても、応答の online は group_status から導いた 1 つだけになる。"""
+    stack.reset()
+    stack.router.respond_result(
+        _DEVICE_LIST,
+        result={
+            "device_list": [{"mac": "m", "group_status": "connected", "online": False}]
+        },
+    )
+
+    response = stack.api.get("/api/devices")
+
+    assert response.status_code == 200
+    # response.json() は重複したキーの後ろの値を採るので、キーと値の組のまま読む。
+    (node,) = json.loads(response.content, object_pairs_hook=lambda pairs: pairs)
+    assert [value for key, value in node if key == "online"] == [True]
+
+
 _optional_text = st.none() | st.text()
 _usage = st.none() | st.floats(allow_nan=False, allow_infinity=False)
 _inet_status = st.none() | st.sampled_from(["online", "offline"]) | st.text()
