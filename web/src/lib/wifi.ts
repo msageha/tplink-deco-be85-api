@@ -27,6 +27,15 @@ const QR_SECURITY: Record<string, QrSecurity> = {
   none: "nopass",
 };
 
+// ルーターが返す暗号化方式の値を、画面の表記にする。ほかの値は大文字にして出す。
+const SECURITY_LABELS: Record<string, string> = {
+  wpa2: "WPA2 (標準)",
+  "wpa2+wpa": "WPA/WPA2 (古い機器もつながる)",
+  wpa3: "WPA3 (より安全)",
+  owe: "OWE (パスワードなしで暗号化)",
+  none: "なし (暗号化しない)",
+};
+
 interface QrCredentials {
   ssid: string;
   password: string;
@@ -71,17 +80,42 @@ export function readNetwork(network: WifiNetworkConfig) {
   return { enabled, hidden, ssid, password, encryption, open, qr };
 }
 
+/** Wi-Fi の設定 (WirelessConfig) のうち、端末をつなぐ Wi-Fi (host / guest) を持つまとまり: 帯域と MLO */
+export type WifiBandKey = WifiBand | "mlo";
+
+export const BAND_LABELS: Record<WifiBandKey, string> = {
+  band2_4: "2.4 GHz",
+  band5_1: "5 GHz",
+  band6: "6 GHz",
+  mlo: "MLO",
+};
+export const NETWORK_LABELS: Record<WifiNetwork, string> = { host: "家族用", guest: "ゲスト" };
+
+export function securityLabel(encryption: string | null): string {
+  if (encryption === null) {
+    return "不明";
+  }
+  const label = Object.hasOwn(SECURITY_LABELS, encryption)
+    ? SECURITY_LABELS[encryption]
+    : undefined;
+  return label ?? encryption.toUpperCase();
+}
+
+export function ssidLabel(ssid: string | null): string {
+  return ssid === null ? "名前を読み取れませんでした" : ssid || "名前が設定されていません";
+}
+
 /** 帯域をまたいで 1 つにまとめた、接続用の QR コード */
 export interface SharedQrCode {
   network: WifiNetwork;
-  /** この QR コードでつながる帯域 */
-  bands: WifiBand[];
+  /** この QR コードでつながる帯域と MLO */
+  bands: WifiBandKey[];
   ssid: string;
   qrText: string;
 }
 
 /**
- * 家族用・ゲストのそれぞれで、名前・パスワード・名前の非表示が同じ帯域の Wi-Fi を 1 つの QR コードにまとめる。
+ * 家族用・ゲストのそれぞれで、名前・パスワード・名前の非表示が同じ帯域 (と MLO) の Wi-Fi を 1 つの QR コードにまとめる。
  * QR コードは端末に名前 (SSID) 単位の接続設定を保存させ、帯域はつないだ後に端末と Deco が選ぶので、帯域ごとに分けない。
  * 無効と分かっている Wi-Fi は含めない (つながらない帯域を QR コードの対象として示さない)。
  * 認証方式だけが違うとき (6 GHz だけ WPA3 専用など) は WPA にする。SAE にすると、WPA2 だけの帯域につなげなくなるため。
@@ -90,7 +124,7 @@ export interface SharedQrCode {
  */
 export function sharedQrCodes(wlan: WirelessConfig): SharedQrCode[] {
   const entries = Object.values(WifiNetwork).flatMap((network) =>
-    Object.values(WifiBand).flatMap((band) => {
+    [...Object.values(WifiBand), "mlo" as const].flatMap((band) => {
       const config = wlan[band]?.[network];
       if (!config) {
         return [];
@@ -99,7 +133,10 @@ export function sharedQrCodes(wlan: WirelessConfig): SharedQrCode[] {
       return enabled === false || qr === null ? [] : [{ network, band, qr }];
     }),
   );
-  const groups = new Map<string, { network: WifiNetwork; bands: WifiBand[]; qr: QrCredentials }>();
+  const groups = new Map<
+    string,
+    { network: WifiNetwork; bands: WifiBandKey[]; qr: QrCredentials }
+  >();
   for (const { network, band, qr } of entries) {
     const key = JSON.stringify([network, qr.ssid, qr.password, qr.hidden]);
     const group = groups.get(key);

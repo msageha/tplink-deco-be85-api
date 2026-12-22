@@ -81,6 +81,7 @@ _PTYPE_RESPONSE = 5
 _OPCODE_ALLOC = 0x0001
 _OPCODE_WLAN_READ = 0x4009
 _OPCODE_WLAN_WRITE = 0x4008
+_OPCODE_MLO_NETWORK_READ = 0x43B0
 # 無線の設定のうち、band の radio (network によらず band で 1 つ) に属するものと、その TMP での名前。
 _RADIO_FIELDS = {"channel": "channel", "channel_width": "htmode", "mode": "hwmode"}
 
@@ -629,6 +630,19 @@ class TmpClient:
         if not isinstance(wlan, dict):
             raise DecoError("Unexpected TMP wlan response: not a JSON object")
         return cast("dict[str, Any]", wlan)
+
+    def get_mlo_network(self) -> dict[str, Any]:
+        """
+        Deco アプリが読む MLO の Wi-Fi の設定 (`mlo` の下の ssid・password・encryption_mode・band など)。
+        ssid / password は base64 のまま。
+
+        Raises:
+            DecoError: 応答が JSON の object でない。
+        """
+        mlo_network = self.call(_OPCODE_MLO_NETWORK_READ)
+        if not isinstance(mlo_network, dict):
+            raise DecoError("Unexpected TMP mlo_network response: not a JSON object")
+        return cast("dict[str, Any]", mlo_network)
 
     def set_guest_enable(self, *, enable: bool) -> list[str]:
         """
