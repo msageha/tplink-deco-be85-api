@@ -33,7 +33,8 @@ _DECO_NODE = {
     "hardware_ver": _text,
     "software_ver": _text,
     "device_ip": _text,
-    "group_status": st.none() | st.sampled_from(["connected", "disconnected"]) | _text,
+    "group_status": st.sampled_from(["connected", "disconnected"]) | _text,
+    "online": _bool,
     "inet_status": _text,
 }
 _CLIENT_DEVICE = {
@@ -71,7 +72,7 @@ class _NamedList:
     # ルーターが一覧を配列でなく、キー付きの table (空なら {}) で返しうるか
     table_form: bool = False
     params: dict[str, str] | None = None
-    # ルーターの応答に無く、API が他のフィールドから導いて返すフィールド
+    # API がルーターの値を使わず、他のフィールドから導いて返すフィールド
     derived: Callable[[dict[str, Any]], dict[str, Any]] = lambda _: {}
 
 
@@ -128,8 +129,7 @@ def _items(draw: st.DrawFn, *, named_list: _NamedList) -> list[dict[str, Any]]:
     macs += draw(st.lists(st.sampled_from(macs), max_size=2)) if macs else []
     optional = dict.fromkeys(named_list.names, _text) | named_list.model_fields
     fields = st.fixed_dictionaries({}, optional=optional)
-    derived = named_list.derived({})
-    unknown = unknown_fields(known={"mac", *optional, *derived})
+    unknown = unknown_fields(known={"mac", *optional})
     return [{"mac": mac} | draw(fields) | draw(unknown) for mac in macs]
 
 

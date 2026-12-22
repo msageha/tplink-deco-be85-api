@@ -4,14 +4,7 @@ import json
 from enum import StrEnum
 from typing import Any, Self
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    computed_field,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class WifiBand(StrEnum):
@@ -66,17 +59,24 @@ class DecoNode(_RouterResponse):
     group_status: str | None = Field(
         default=None, description="メッシュへの参加状態 (例: connected)"
     )
+    online: bool | None = Field(
+        default=None,
+        description="メッシュにつながっているか (group_status が connected か。group_status が無ければ null)",
+    )
     inet_status: str | None = Field(
         default=None, description="ノードから見たインターネット到達性"
     )
 
-    @computed_field(description="オンラインか (group_status が無ければ null)")
-    @property
-    def online(self) -> bool | None:
+    @model_validator(mode="before")
+    @classmethod
+    def _online_from_group_status(cls, data: Any) -> Any:
         # ルーターの device_list はノードの online を持たず、メッシュへの参加状態で表す。
-        if self.group_status is None:
-            return None
-        return self.group_status == "connected"
+        # computed_field にしないのは、extra="allow" でルーターの同名のキーが残ると、
+        # 応答の JSON に online が重複して出るため。
+        if not isinstance(data, dict):
+            return data
+        status = data.get("group_status")
+        return data | {"online": None if status is None else status == "connected"}
 
 
 class ClientDevice(_RouterResponse):

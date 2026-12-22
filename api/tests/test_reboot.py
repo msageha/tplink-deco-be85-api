@@ -149,7 +149,7 @@ def test_reboot_with_unreadable_answer_is_502_and_not_resent(
 def test_reboot_all_uses_macs_even_if_other_fields_are_malformed(stack: Stack) -> None:
     stack.reset()
     stack.router.respond_result(
-        _DEVICE_LIST, result={"device_list": [{"mac": "m", "online": "yes?"}]}
+        _DEVICE_LIST, result={"device_list": [{"mac": "m", "group_status": 1}]}
     )
     stack.router.respond_result(_REBOOT, result={}, operation="reboot")
 
