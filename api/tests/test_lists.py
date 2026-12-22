@@ -6,11 +6,12 @@
 
 import json
 from base64 import b64encode
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 
 from tests.harness import RouterCall, Stack
 from tests.strategies import ok_envelope, ok_envelope_styles, unknown_fields
@@ -32,6 +33,7 @@ _DECO_NODE = {
     "hardware_ver": _text,
     "software_ver": _text,
     "device_ip": _text,
+    "group_status": st.sampled_from(["connected", "disconnected"]) | _text,
     "online": _bool,
     "inet_status": _text,
 }
@@ -70,6 +72,13 @@ class _NamedList:
     # ルーターが一覧を配列でなく、キー付きの table (空なら {}) で返しうるか
     table_form: bool = False
     params: dict[str, str] | None = None
+    # API がルーターの値を使わず、他のフィールドから導いて返すフィールド
+    derived: Callable[[dict[str, Any]], dict[str, Any]] = lambda _: {}
+
+
+def _deco_online(item: dict[str, Any]) -> dict[str, Any]:
+    group_status = item.get("group_status")
+    return {"online": None if group_status is None else group_status == "connected"}
 
 
 _DEVICES = _NamedList(
@@ -79,6 +88,7 @@ _DEVICES = _NamedList(
     "device_list",
     ("nickname", "custom_nickname"),
     _DECO_NODE,
+    derived=_deco_online,
 )
 _CLIENTS = _NamedList(
     "/api/clients",
@@ -126,7 +136,7 @@ def _items(draw: st.DrawFn, *, named_list: _NamedList) -> list[dict[str, Any]]:
 def _expected(items: list[dict[str, Any]], *, named_list: _NamedList) -> list[str]:
     """API が返すべき行。モデルが宣言したフィールドは、ルーターの応答に無ければ null で返る。"""
     declared = dict.fromkeys(named_list.model_fields)
-    return _rows([declared | item for item in items])
+    return _rows([declared | item | named_list.derived(item) for item in items])
 
 
 def _encode_names(item: dict[str, Any], *, names: tuple[str, ...]) -> dict[str, Any]:
@@ -206,6 +216,26 @@ def test_name_that_cannot_be_decoded_is_returned_unchanged(
     assert [c["name"] for c in response.json()] == [name]
 
 
+def test_deco_online_from_group_status_replaces_router_online_without_duplicate_key(
+    stack: Stack,
+) -> None:
+    """ルーターが online を返しても、応答の online は group_status から導いた 1 つだけになる。"""
+    stack.reset()
+    stack.router.respond_result(
+        _DEVICE_LIST,
+        result={
+            "device_list": [{"mac": "m", "group_status": "connected", "online": False}]
+        },
+    )
+
+    response = stack.api.get("/api/devices")
+
+    assert response.status_code == 200
+    # response.json() は重複したキーの後ろの値を採るので、キーと値の組のまま読む。
+    (node,) = json.loads(response.content, object_pairs_hook=lambda pairs: pairs)
+    assert [value for key, value in node if key == "online"] == [True]
+
+
 _optional_text = st.none() | st.text()
 _usage = st.none() | st.floats(allow_nan=False, allow_infinity=False)
 _inet_status = st.none() | st.sampled_from(["online", "offline"]) | st.text()
@@ -219,6 +249,16 @@ _inet_status = st.none() | st.sampled_from(["online", "offline"]) | st.text()
     wan_ip=_optional_text,
     dial_type=_optional_text,
     inet_status=st.tuples(_inet_status, _inet_status),
+)
+# 実機 (BE85) の device_list はノードの online を持たず、group_status だけを返す。
+@example(
+    devices=[{"mac": "m", "group_status": "connected"}],
+    clients=[],
+    cpu=None,
+    mem=None,
+    wan_ip=None,
+    dial_type=None,
+    inet_status=("online", None),
 )
 def test_dashboard_summarizes_router_state(  # noqa: PLR0913 - 生成する入力ごとの引数
     *,
