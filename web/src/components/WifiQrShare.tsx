@@ -23,16 +23,13 @@ function QrCode({ text }: { text: string }) {
   );
 }
 
-/**
- * 接続用の QR コードを開くボタンと、QR コードのダイアログ。
- * ボタンと <dialog> を兄弟として返す。閉じている <dialog> も `space-y-*` の余白の計算に入るので、呼び出し元は
- * `space-y-*` のまとまりに直接置かない (flex の gap は閉じた <dialog> を数えない)。
- */
+/** 接続用の QR コードを開くボタンと、QR コードのダイアログ */
 export function WifiQrShare({ label, qrText }: { label: string; qrText: string }) {
   const [qrOpen, setQrOpen] = useState(false);
 
   return (
-    <>
+    // 閉じている <dialog> も親の `space-y-*` の余白の計算に入るので、ボタンと 1 つの要素にまとめて返す。
+    <div>
       <button
         aria-label={`${label} の QR コードを表示`}
         className="button w-full sm:w-auto"
@@ -63,6 +60,6 @@ export function WifiQrShare({ label, qrText }: { label: string; qrText: string }
           </button>
         </div>
       </Modal>
-    </>
+    </div>
   );
 }
