@@ -99,6 +99,12 @@ TMP の通信は `api/src/deco/tmp.py` (`TmpClient`)、SPAKE2+ は `api/src/deco
 FW 1.2.4 の実機で、luci の read (`client?form=traffic_stat`・`addr_reservation` の `getlist`・
 `administration?form=mode` など) と、TMP の read (クライアントの一覧・ポートフォワード・DHCP の予約と lease・
 LED・`upnp`・QoS・HomeShield・Wi-Fi など。分割された応答を含む) が値を返すことを確かめています。
+luci の `log_export?form=feedback_log` は、`build` の時点のログを古い行から順のページで返し (`index` 0 が最も古い)、
+`totalNum` はそのときの `limit` でのページ数です。各行は `Wed Dec 23 00:59:09 2026 daemon.err nrd[2958]: <本文>` の形で、
+時刻は秒単位・タイムゾーン無しの Deco のローカル時刻 (`device?form=timesetting` の `timezone` は UTC からの分の文字列。例: `"540"`)
+です。Deco は直近のログだけを持ち、全重要度で 1 分に数百行が出る状態では 1 時間分ほどでした。
+`device?form=speedtest` の read は、測っていない値 (`ping_time`・`ping_jitter` など) を `-1` で返します。
+
 実機の write では、次を確かめています。
 
 - TMP の `wireless/wlan/write` で guest の `enable` を切り替えると反映される (band ごと・複数 band の同時)。

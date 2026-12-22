@@ -20,26 +20,34 @@ api/
       tmp.py           Deco アプリの経路 (TLS + TPAP + TMP) の接続と opcode の呼び出し (TmpClient)
       catalog.py       ファームウェアから復元した luci form と TMP opcode の一覧
       exceptions.py    DecoError / DecoAuthError / DecoConnectionError
+    monitoring/      Prometheus のメトリクス・推移と、ログの Loki への送信 (FastAPI 非依存)
+      exposition.py    メトリクスの名前と意味、NetworkStatus から text format への変換 (/api/metrics)
+      models.py        推移の応答モデル (History) と、Prometheus・Loki の要求・応答の形
+      prometheus.py    PrometheusClient (query_range で推移を読む。/api/history)
+      logs.py          Deco のシステムログのうち、まだ送っていない行を読む (時刻と重要度の解釈)
+      loki.py          LokiClient (push API へ送る)
+      exceptions.py
     api/             FastAPI 層
       routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
       models.py        request / response モデル
       service.py       クライアントを lock + worker thread で直列実行する DecoService
+      background.py    要求とは別に繰り返す処理 (ログの Loki への送信・スピードテストの定期実行)
       web.py           web UI の静的ファイルの配信 (キャッシュのヘッダ)
       static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)
     settings.py      環境変数 (pydantic-settings)
     main.py          FastAPI アプリ、セキュリティヘッダ・API の応答の no-store・別の origin からの書き込みの拒否の middleware、例外 → HTTP status の対応
-  tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco をつないで HTTP で叩く)
+  tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco と、fake の Prometheus・Loki をつないで HTTP で叩く)
 web/
   astro.config.mjs   base (/static)・CSP・dev server の proxy
   src/
     pages/           ページ (1 ページ 1 ファイル。中身は components/ の React コンポーネント)と、API の /docs (Swagger UI) が読む swagger-ui-dist の配布物 (swagger-ui/[file].ts)
     components/      画面と共通の部品 (読み込みの状態の表示・確認のダイアログ)
     api/client.ts    API の呼び出しの失敗の扱いと、型の無い呼び出し。呼ぶ関数と型は API の OpenAPI から生成する (src/api/generated.ts)
-    lib/             OpenAPI からの操作の一覧・表示の整形
+    lib/             OpenAPI からの操作の一覧・表示の整形・推移のグラフの座標と目盛りの計算 (chart.ts)
 ```
 
-`deco/` はプロトコル層 (暗号化・ログイン・通信・base64 名の復号)、`api/` は Web 層という
-責務分離です。このうち、`deco/` から `api/`・`main.py`・`settings.py` への依存の禁止、`api/`・`deco/` の中の層の向き、
+`deco/` はプロトコル層 (暗号化・ログイン・通信・base64 名の復号)、`monitoring/` は記録先 (Prometheus・Loki) とのやり取り、`api/` は Web 層という
+責務分離で、`api` → `monitoring` → `deco` の向きにだけ依存します。このうち、層の向き、`monitoring/`・`deco/` から `main.py`・`settings.py` への依存の禁止、各パッケージの中の層の向き、
 外部ライブラリ (fastapi・Crypto・requests) を直接 import できるモジュールは、import-linter が `mise run lint` で検査します。
 
 ```mermaid
@@ -51,6 +59,13 @@ flowchart LR
     service --> client[deco/client.py]
     service --> tmp[deco/tmp.py]
     routes --> catalog[deco/catalog.py]
+    routes --> mexposition[monitoring/exposition.py]
+    routes --> prometheus[monitoring/prometheus.py]
+    main --> background[api/background.py]
+    background --> service
+    background --> logs[monitoring/logs.py]
+    background --> loki[monitoring/loki.py]
+    logs --> client
     client --> crypto[deco/crypto.py]
     client --> exceptions[deco/exceptions.py]
     tmp --> crypto
@@ -98,8 +113,8 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   main への commit は `no-commit-to-branch` hook が止めます (main は PR 必須)。この hook は実際の commit 時だけに効かせ、
   検証用の `mise run pre-commit` では実行しません (main を checkout したままでも検証できるようにするため)。
 - [import-linter](https://import-linter.readthedocs.io/): `api/pyproject.toml` の `[tool.importlinter]` の契約で、
-  `deco` が `api`・`main`・`settings` に、`api` が `main` に依存しないこと、各パッケージ内の層の向き、`api` と `deco` の中で外部ライブラリ
-  (fastapi・Crypto・requests) を直接 import できるモジュールと、`api`・`deco` が pydantic_settings を import しないことを検査します (`mise run lint` の中で実行)。
+  `api` → `monitoring` → `deco` の向き、`monitoring`・`deco` が `main`・`settings` に、`api` が `main` に依存しないこと、各パッケージ内の層の向き、外部ライブラリ
+  (fastapi・Crypto・requests) を直接 import できるモジュールと、`api`・`monitoring`・`deco` が pydantic_settings を import しないことを検査します (`mise run lint` の中で実行)。
   `api/src` 直下の `main.py` と `settings.py` は package ではないので、自身の import は検査の対象外です。
 - [dprint](https://dprint.dev/): json / markdown / toml / yaml / Dockerfile のフォーマッタ (`dprint-fmt` hook)。
   plugin の WASM URL は `.config/dprint.json` に `url@sha256` の checksum 付きで pin します。`uv.lock` / `mise.lock` / `pnpm-lock.yaml` は対象外。

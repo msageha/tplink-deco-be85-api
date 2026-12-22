@@ -109,7 +109,10 @@ function LeafView({ value, secret = false }: { value: unknown; secret?: boolean 
       </span>
     );
   }
-  return <span className="break-all font-mono text-sm">{formatValue(value)}</span>;
+  // 複数行の文字列 (/api/metrics の text format など) は、改行を保って出す。
+  return (
+    <span className="whitespace-pre-wrap break-all font-mono text-sm">{formatValue(value)}</span>
+  );
 }
 
 function cellText(item: Record<string, unknown>, column: string): string {

@@ -108,3 +108,27 @@ export function settingChangedError(what: string): Error {
       "画面を開いた後に、ほかの画面か Deco アプリで設定が変わっていました。読み直した今の値を確かめて、もう一度操作してください。",
   });
 }
+
+/** 推移の読み取りの失敗。502・504 は Deco ではなく、推移を記録している Prometheus とのやり取りの失敗 */
+export function describeHistoryProblem(error: unknown): Problem {
+  const problem = describeProblem(error);
+  if (!(error instanceof ApiError)) {
+    return problem;
+  }
+  switch (error.status) {
+    case BAD_GATEWAY:
+      return {
+        ...problem,
+        summary:
+          "推移の記録を読み取れませんでした。記録しているサーバー (Prometheus) の状態を確かめてください。",
+      };
+    case GATEWAY_TIMEOUT:
+      return {
+        ...problem,
+        summary:
+          "推移の記録に接続できません。記録しているサーバー (Prometheus) が動いているか確かめてください。",
+      };
+    default:
+      return problem;
+  }
+}

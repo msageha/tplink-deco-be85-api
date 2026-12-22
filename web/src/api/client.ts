@@ -43,11 +43,20 @@ export class ApiError extends Error {
 /**
  * orval が生成する API の関数 (`generated.ts`) が要求を送る fetch。画面は API と同じ origin から配信されるので、相対パスで呼ぶ。
  * 成功の応答の本文を返し、失敗の応答と、成功の status で本文が空の応答は ApiError にする。成功の status で本文が JSON で
- * ないときは、JSON.parse の SyntaxError をそのまま投げる。
+ * ないときは、JSON.parse の SyntaxError をそのまま投げる (GET の text/plain の応答だけは文字列のまま返す)。
  */
 export async function fetcher<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const text = await response.text();
+  // text を返す読み取り (/api/metrics の Prometheus の text format) は、本文の文字列をそのまま返す。
+  // 書き込みは成功の status でも JSON を読めなければ結果が分からない (isOutcomeUnknown) ので、GET に限る。
+  const readsText =
+    (init.method ?? "GET") === "GET" &&
+    response.headers.get("Content-Type")?.startsWith("text/plain") === true;
+  if (response.ok && readsText) {
+    // 呼び出し側の型 (T) は、OpenAPI の text/plain の応答から生成した string。
+    return text as T;
+  }
   if (response.ok && text !== "") {
     // 本文の形は API の OpenAPI から生成した呼び出し側の型 (T) に従う。
     return JSON.parse(text) as T;

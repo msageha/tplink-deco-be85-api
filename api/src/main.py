@@ -1,5 +1,7 @@
+import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -8,7 +10,13 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from api import DecoService, WebFiles, router
+from api import (
+    DecoService,
+    WebFiles,
+    router,
+    run_speedtests,
+    ship_logs,
+)
 from deco import (
     DecoAuthError,
     DecoClient,
@@ -17,6 +25,12 @@ from deco import (
     DecoRequestTooLargeError,
     TmpClient,
     TmpCredentials,
+)
+from monitoring import (
+    LokiClient,
+    PrometheusClient,
+    PrometheusConnectionError,
+    PrometheusError,
 )
 from settings import settings
 
@@ -44,9 +58,35 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     )
     app.state.deco = service
     app.state.tmp = tmp
+    app.state.prometheus = (
+        None
+        if settings.prometheus_url is None
+        else DecoService(
+            PrometheusClient(str(settings.prometheus_url), timeout=settings.timeout)
+        )
+    )
+    jobs: list[asyncio.Task[None]] = []
+    if settings.loki_url is not None:
+        loki = LokiClient(str(settings.loki_url), timeout=settings.timeout)
+        interval = timedelta(seconds=settings.log_shipping_interval)
+        jobs.append(
+            asyncio.create_task(
+                ship_logs(service, loki=loki, interval=interval), name="ship_logs"
+            )
+        )
+    if settings.speedtest_interval is not None:
+        interval = timedelta(seconds=settings.speedtest_interval)
+        jobs.append(
+            asyncio.create_task(
+                run_speedtests(service, interval=interval), name="run_speedtests"
+            )
+        )
     try:
         yield
     finally:
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
         await service.run(service.client.logout)
         await tmp.run(tmp.client.close)
 
@@ -154,6 +194,18 @@ async def deco_error_handler(_: Request, exc: DecoError) -> JSONResponse:
     return JSONResponse(
         status_code=502, content={"detail": str(exc), "error_code": exc.error_code}
     )
+
+
+@app.exception_handler(PrometheusConnectionError)
+async def prometheus_connection_error_handler(
+    _: Request, exc: PrometheusConnectionError
+) -> JSONResponse:
+    return JSONResponse(status_code=504, content={"detail": str(exc)})
+
+
+@app.exception_handler(PrometheusError)
+async def prometheus_error_handler(_: Request, exc: PrometheusError) -> JSONResponse:
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/", include_in_schema=False)

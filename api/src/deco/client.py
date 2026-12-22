@@ -477,15 +477,32 @@ class DecoClient:
         作らせてから read する。index は 0 始まりのページ番号、limit は 1 ページの件数で、
         応答の totalNum はその limit での総ページ数。
         """
+        self.build_system_log(level=level)
+        return self.read_system_log(index=index, limit=limit)
+
+    def build_system_log(self, *, level: int) -> None:
+        """ルーター側に、level (get_log_types の value。8 = ALL) で絞ったログのスナップショットを作らせる。"""
         self.request(
             "admin/log_export?form=feedback_log",
             operation="build",
             params={"level": level},
         )
+
+    def read_system_log(self, *, index: int, limit: int) -> dict[str, Any]:
+        """
+        直前の build_system_log が作ったスナップショットを 1 ページ分読む。
+
+        ページは古い行から順に並び、index は 0 始まりのページ番号、limit は 1 ページの件数で、
+        応答の totalNum はその limit での総ページ数。
+        """
         return self._read(
             "admin/log_export?form=feedback_log",
             params={"index": index, "limit": limit},
         )
+
+    def start_speedtest(self) -> None:
+        """回線のスピードテストを始める。結果は終わった後 (1 分ほど) に get_speedtest_result で読む。"""
+        self.request("admin/device?form=speedtest", operation="write")
 
     def check_firmware(self) -> list[dict[str, Any]]:
         """TP-Link cloud に各ノードの最新ファームウェアを問い合わせる (数秒かかる)。"""

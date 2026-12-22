@@ -165,7 +165,7 @@ run = "docker build -t deco-be85-api:latest ."
 description = "Docker イメージを build し、root filesystem を read-only にして capability をすべて外した状態で port 8000 で起動する。PASSWORD・TPLINK_EMAIL は fnox.toml から復号し、ほかの設定は環境変数をそのまま渡す"
 depends = ["build-image"]
 # -e NAME (値なし) は設定されている変数だけを渡すので、未設定の任意項目にはアプリ (api/src/settings.py) の既定値が使われる
-run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT deco-be85-api:latest"
+run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT -e PROMETHEUS_URL -e LOKI_URL -e LOG_SHIPPING_INTERVAL -e SPEEDTEST_INTERVAL deco-be85-api:latest"
 
 [tasks.check-image]
 description = "Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない"

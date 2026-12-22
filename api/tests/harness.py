@@ -1,11 +1,14 @@
 """
-e2e テストの実行環境: luci のプロトコルを話す fake の Deco と、それに接続した API サーバー。
+e2e テストの実行環境: luci のプロトコルを話す fake の Deco、推移の記録を返す fake の Prometheus、
+ログを受け取る fake の Loki と、それらに接続した API サーバー。
 
 fake の Deco は実機の Web UI と同じログインフロー (RSA 公開鍵の配布・署名の検証・AES の本文・
 stok と sysauth cookie) を受け付けるので、API サーバーは実機に対するのと同じ経路で動く。
 """
 
+import bisect
 import json
+import math
 import os
 import re
 import secrets
@@ -16,8 +19,8 @@ import threading
 import time
 from base64 import b64decode, b64encode
 from binascii import a2b_hex
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import md5
 from http.cookies import SimpleCookie
@@ -449,6 +452,240 @@ class FakeDeco:
         return Handler
 
 
+def _send_reply(handler: BaseHTTPRequestHandler, *, reply: HttpReply) -> None:
+    handler.send_response(reply.status)
+    handler.send_header("Content-Type", reply.content_type)
+    handler.send_header("Content-Length", str(len(reply.body)))
+    handler.end_headers()
+    handler.wfile.write(reply.body)
+
+
+_QUERY_RANGE = "/api/v1/query_range"
+# API サーバーが推移を読む問い合わせの 1 項。項は " or " でつながる。
+_HISTORY_TERM_RE = re.compile(
+    r"label_replace\(max\(avg_over_time\((?P<name>\w+)\[(?P<window>\d+)s\]\)\), "
+    r'"(?P<label>\w+)", "(?P<value>\w+)", "", ""\)'
+)
+# PROMETHEUS_URL・LOKI_URL に含める認証情報。fake は認証を確かめないが、API の応答やログに出ないことをテストが確かめる。
+MONITORING_PASSWORD = "monitoring-password"
+
+
+def monitoring_url(address: str) -> str:
+    """
+    address (`<host>:<port>`) の Prometheus・Loki を指す、MONITORING_PASSWORD を含む URL。
+
+    認証情報は userinfo と、認証をする reverse proxy の下に置いたサーバーを模す path の両方に入れる。
+    """
+    return f"http://reader:{MONITORING_PASSWORD}@{address}/{MONITORING_PASSWORD}"
+
+
+class Series(NamedTuple):
+    """Prometheus が記録した 1 つの系列。"""
+
+    labels: Mapping[str, str]
+    # (UNIX 時刻 (秒), 値) の、時刻の昇順の並び。
+    samples: Sequence[tuple[float, float]]
+
+
+class _FakeServer:
+    """GET・POST を受ける HTTP サーバーの土台。`reply` を設定すると要求を解釈せずその応答を返す。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler_class())
+        self._server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        self.reply: HttpReply | None = None
+
+    @contextmanager
+    def _serving(self) -> Generator[None]:
+        thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            self._server.shutdown()
+            self._server.server_close()
+
+    def _handle(self, *, method: str, path: str, body: bytes) -> HttpReply:
+        raise NotImplementedError
+
+    def _handler_class(self) -> type[BaseHTTPRequestHandler]:
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _serve(self, method: str) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                reply = server.reply
+                if reply is None:
+                    reply = server._handle(method=method, path=self.path, body=body)
+                with suppress(BrokenPipeError, ConnectionResetError):
+                    _send_reply(self, reply=reply)
+
+            def do_GET(self) -> None:
+                self._serve("GET")
+
+            def do_POST(self) -> None:
+                self._serve("POST")
+
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        return Handler
+
+
+class FakePrometheus(_FakeServer):
+    """
+    Prometheus の HTTP API のうち、`GET /api/v1/query_range` だけを話す fake。
+
+    `series` (メトリクス名 → 記録した系列) を記録として持つ。評価できる問い合わせは、API サーバーが推移を読む形
+    (`label_replace(max(avg_over_time(<名前>[<秒>s])), "<ラベル>", "<値>", "", "")` を ` or ` でつないだもの)
+    だけで、Prometheus と同じ意味で評価する: 各時刻 t で系列ごとに (t - 区間, t] の sample の平均を取り、
+    その最大 (NaN はほかに値があれば除く) を、sample が無い時刻は除いて返す。PromQL の一般の評価は持たないので、
+    ほかの形の問い合わせには 400 の bad_data を返す (API サーバーの問い合わせの形を変えたら、ここも合わせる)。
+    `last_body` は直前に評価して返した応答の本文。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.series: dict[str, list[Series]] = {}
+        self.last_body: dict[str, Any] | None = None
+
+    @classmethod
+    @contextmanager
+    def serve(cls) -> Generator[FakePrometheus]:
+        prometheus = cls()
+        with prometheus._serving():
+            yield prometheus
+
+    def reset(self) -> None:
+        """記録と、設定した応答を消す。"""
+        with self._lock:
+            self.series = {}
+            self.reply = None
+            self.last_body = None
+
+    @override
+    def _handle(self, *, method: str, path: str, body: bytes) -> HttpReply:
+        url = urlsplit(path)
+        # monitoring_url の path の下で応答するので、その部分は問わない。
+        if method != "GET" or not url.path.endswith(_QUERY_RANGE):
+            return HttpReply(404, "text/plain", b"not found")
+        params = {name: values[0] for name, values in parse_qs(url.query).items()}
+        terms = [_HISTORY_TERM_RE.fullmatch(t) for t in params["query"].split(" or ")]
+        if not all(terms):
+            return HttpReply.json(
+                {
+                    "status": "error",
+                    "errorType": "bad_data",
+                    "error": "unsupported query",
+                },
+                status=400,
+            )
+        # Prometheus と同じく、ミリ秒に丸めた時刻で評価する。
+        start, end, step = (
+            round(float(params[name]) * 1000) for name in ("start", "end", "step")
+        )
+        times = [(start + k * step) / 1000 for k in range((end - start) // step + 1)]
+        with self._lock:
+            result = [
+                series
+                for term in terms
+                if term is not None
+                and (series := self._evaluate(term, times=times))["values"]
+            ]
+            self.last_body = {
+                "status": "success",
+                "data": {"resultType": "matrix", "result": result},
+            }
+            return HttpReply.json(self.last_body)
+
+    def _evaluate(self, term: re.Match[str], *, times: list[float]) -> dict[str, Any]:
+        window = int(term["window"])
+        recorded = [
+            ([at for at, _ in s.samples], [value for _, value in s.samples])
+            for s in self.series.get(term["name"], [])
+        ]
+        values: list[list[Any]] = []
+        for at in times:
+            averages = []
+            for sample_times, sample_values in recorded:
+                lo = bisect.bisect_right(sample_times, at - window)
+                hi = bisect.bisect_right(sample_times, at)
+                if lo < hi:
+                    averages.append(sum(sample_values[lo:hi]) / (hi - lo))
+            if averages:
+                finite = [a for a in averages if not math.isnan(a)]
+                value = max(finite) if finite else math.nan
+                values.append([at, _prometheus_float(value)])
+        return {"metric": {term["label"]: term["value"]}, "values": values}
+
+
+def _prometheus_float(value: float) -> str:
+    """Prometheus の HTTP API が sample の値を書く形 (NaN・±Inf は NaN・+Inf・-Inf)。"""
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "+Inf" if value > 0 else "-Inf"
+    return repr(value)
+
+
+class LokiLine(NamedTuple):
+    """Loki が受け取った 1 行。"""
+
+    labels: Mapping[str, str]
+    time_ns: int
+    line: str
+
+
+class FakeLoki(_FakeServer):
+    """
+    Loki の HTTP API のうち、JSON の `POST /loki/api/v1/push` だけを受ける fake。
+
+    受け取った行を `lines` に、Loki と同じく同じラベル・同じ時刻・同じ行のものを 1 つにまとめて記録する。
+    `reply` を設定すると、push を記録せずにその応答を返す。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lines: dict[tuple[tuple[tuple[str, str], ...], int, str], LokiLine] = {}
+
+    @classmethod
+    @contextmanager
+    def serve(cls) -> Generator[FakeLoki]:
+        loki = cls()
+        with loki._serving():
+            yield loki
+
+    def reset(self) -> None:
+        with self._lock:
+            self._lines = {}
+            self.reply = None
+
+    @property
+    def lines(self) -> list[LokiLine]:
+        """受け取った行 (時刻の順)。"""
+        with self._lock:
+            return sorted(self._lines.values(), key=lambda line: line.time_ns)
+
+    @override
+    def _handle(self, *, method: str, path: str, body: bytes) -> HttpReply:
+        if method != "POST" or not urlsplit(path).path.endswith("/loki/api/v1/push"):
+            return HttpReply(404, "text/plain", b"not found")
+        streams = json.loads(body)["streams"]
+        with self._lock:
+            for stream in streams:
+                labels = dict(stream["stream"])
+                key = tuple(sorted(labels.items()))
+                for time_ns, line in stream["values"]:
+                    self._lines[key, int(time_ns), line] = LokiLine(
+                        labels, int(time_ns), line
+                    )
+        return HttpReply(204, "text/plain", b"")
+
+
 class Api:
     """起動した API サーバーへの HTTP クライアント。"""
 
@@ -524,25 +761,40 @@ class Stack:
         self.app.drop_sessions()
 
 
+@dataclass(frozen=True)
+class HistoryStack:
+    """fake の Prometheus と、そこから推移を読む API サーバー。"""
+
+    prometheus: FakePrometheus
+    api: Api
+
+
 _STARTED_RE = re.compile(r"Uvicorn running on (http://\S+)")
 
 
 @contextmanager
-def run_api(*, deco_host: str, tmp: FakeTmp, log_path: Path) -> Generator[Api]:
+def run_api(
+    *,
+    deco_host: str,
+    tmp: FakeTmp,
+    log_path: Path,
+    env: Mapping[str, str] | None = None,
+) -> Generator[Api]:
     """
-    `uvicorn main:app` を本番と同じ環境変数の設定で subprocess として起動する。
+    `uvicorn main:app` を本番と同じ環境変数の設定で subprocess として起動する。env は追加の設定。
 
     実行環境の変数は coverage の計測に使うものだけを渡す。settings は名前の大小文字を区別せずに
     読むので、手元の `deco_host` などが残ると実機に接続しうるため。proxy・uvicorn の設定も
     同じ理由で渡さず、ACCOUNT / VERIFY_SSL / TIMEOUT はアプリの既定値で動かす。TMP は
     実機と同じ 30001 番では待ち受けられないので、fake の port を TMP_PORT で渡す。
     """
-    env = {k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")}
-    env |= {
+    process_env = {k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")}
+    process_env |= {
         "PASSWORD": ROUTER_PASSWORD,
         "TPLINK_EMAIL": ROUTER_EMAIL,
         "DECO_HOST": deco_host,
         "TMP_PORT": str(tmp.port),
+        **(env or {}),
     }
     command = [
         sys.executable,
@@ -561,7 +813,7 @@ def run_api(*, deco_host: str, tmp: FakeTmp, log_path: Path) -> Generator[Api]:
         process = subprocess.Popen(  # noqa: S603 - 引数は固定値と sys.executable だけ
             command,
             cwd=_PROJECT_ROOT,
-            env=env,
+            env=process_env,
             stdout=subprocess.DEVNULL,
             stderr=log,
         )

@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, HttpUrl
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,13 +21,45 @@ class Settings(BaseSettings):
     )
     verify_ssl: bool = Field(default=False, description="HTTPS 時に証明書を検証するか")
     timeout: int = Field(
-        default=30, description="ルーターへの HTTP・TMP のタイムアウト (秒)"
+        default=30,
+        description="ルーター・Prometheus・Loki への HTTP・TMP のタイムアウト (秒)",
     )
     tmp_port: int = Field(
         default=30001,
         ge=1,
         le=65535,
         description="Deco の TMP (TPAP) の TLS の port。port forward などで別の port から届くときに変える",
+    )
+    prometheus_url: HttpUrl | None = Field(
+        default=None,
+        description=(
+            "推移グラフの値を読む Prometheus (同じ HTTP API を持つものを含む) の URL "
+            "(例: http://prometheus:9090)。この API の /api/metrics を scrape している"
+            "ものを指す。未設定なら推移グラフを出さない"
+        ),
+    )
+    loki_url: HttpUrl | None = Field(
+        default=None,
+        description=(
+            "Deco のシステムログを送る Loki の URL (例: http://loki:3100)。"
+            "未設定ならログを送らない"
+        ),
+    )
+    log_shipping_interval: int = Field(
+        default=60,
+        gt=0,
+        description=(
+            "LOKI_URL へ Deco のシステムログを送る間隔 (秒)。Deco は直近の分しか持たないので、"
+            "ログが多いときは短くする"
+        ),
+    )
+    speedtest_interval: int | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Deco に回線のスピードテストをさせる間隔 (秒。例: 1 日 1 回なら 86400)。"
+            "測るたびに回線の帯域を使う。未設定なら定期には測らない"
+        ),
     )
 
 
