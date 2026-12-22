@@ -1,4 +1,10 @@
-import type { WifiNetworkConfig, WirelessSettings } from "@/api/generated";
+import {
+  WifiBand,
+  WifiNetwork,
+  type WifiNetworkConfig,
+  type WirelessConfig,
+  type WirelessSettings,
+} from "@/api/generated";
 
 // QR コードの Wi-Fi の書式 (`WIFI:T:<方式>;S:<SSID>;P:<パスワード>;H:<非表示>;;`) で、値の中で区切りと解釈される文字。
 // 値を二重引用符では囲まない (Android の parser は引用符を外さず、値の一部として扱う)。
@@ -21,18 +27,15 @@ const QR_SECURITY: Record<string, QrSecurity> = {
   none: "nopass",
 };
 
-/** スマートフォンのカメラで読むと Wi-Fi に接続できる QR コードの文字列 */
-export function wifiQrText({
-  ssid,
-  password,
-  hidden,
-  security,
-}: {
+interface QrCredentials {
   ssid: string;
   password: string;
   hidden: boolean;
   security: QrSecurity;
-}): string {
+}
+
+/** スマートフォンのカメラで読むと Wi-Fi に接続できる QR コードの文字列 */
+function wifiQrText({ ssid, password, hidden, security }: QrCredentials): string {
   const credentials =
     security === "nopass" ? "T:nopass;" : `T:${security};P:${escapeValue(password)};`;
   return `WIFI:${credentials}S:${escapeValue(ssid)};${hidden ? "H:true;" : ""};`;
@@ -60,11 +63,62 @@ export function readNetwork(network: WifiNetworkConfig) {
   const open = security === "nopass";
   // パスワードを使わないネットワークの応答に以前のパスワードが残っていても、表示・共有しない。
   const password = open ? "" : (network.password ?? "");
-  const qrText =
+  // QR コードに要る情報。そろわないときは null。
+  const qr: QrCredentials | null =
     ssid !== null && ssid !== "" && security !== undefined && (open || password !== "")
-      ? wifiQrText({ ssid, password, hidden, security })
+      ? { ssid, password, hidden, security }
       : null;
-  return { enabled, hidden, ssid, password, encryption, open, qrText };
+  return { enabled, hidden, ssid, password, encryption, open, qr };
+}
+
+/** 帯域をまたいで 1 つにまとめた、接続用の QR コード */
+export interface SharedQrCode {
+  network: WifiNetwork;
+  /** この QR コードでつながる帯域 */
+  bands: WifiBand[];
+  ssid: string;
+  qrText: string;
+}
+
+/**
+ * 家族用・ゲストのそれぞれで、名前・パスワード・名前の非表示が同じ帯域の Wi-Fi を 1 つの QR コードにまとめる。
+ * QR コードは端末に名前 (SSID) 単位の接続設定を保存させ、帯域はつないだ後に端末と Deco が選ぶので、帯域ごとに分けない。
+ * 無効と分かっている Wi-Fi は含めない (つながらない帯域を QR コードの対象として示さない)。
+ * 認証方式だけが違うとき (6 GHz だけ WPA3 専用など) は WPA にする。SAE にすると、WPA2 だけの帯域につなげなくなるため。
+ * WPA で保存した接続設定から同じ名前の WPA3 の電波にもつなぐかは端末による (Android は既定で SAE を加えるが、
+ * メーカーが無効にできる) ので、WPA3 専用の帯域を使えない端末はありうる。
+ */
+export function sharedQrCodes(wlan: WirelessConfig): SharedQrCode[] {
+  const entries = Object.values(WifiNetwork).flatMap((network) =>
+    Object.values(WifiBand).flatMap((band) => {
+      const config = wlan[band]?.[network];
+      if (!config) {
+        return [];
+      }
+      const { enabled, qr } = readNetwork(config);
+      return enabled === false || qr === null ? [] : [{ network, band, qr }];
+    }),
+  );
+  const groups = new Map<string, { network: WifiNetwork; bands: WifiBand[]; qr: QrCredentials }>();
+  for (const { network, band, qr } of entries) {
+    const key = JSON.stringify([network, qr.ssid, qr.password, qr.hidden]);
+    const group = groups.get(key);
+    if (group === undefined) {
+      groups.set(key, { network, bands: [band], qr });
+    } else {
+      group.bands.push(band);
+      // パスワードが同じなので、nopass (パスワードなし) と WPA・SAE は同じグループに入らない。
+      if (qr.security === "WPA") {
+        group.qr = { ...group.qr, security: "WPA" };
+      }
+    }
+  }
+  return [...groups.values()].map(({ network, bands, qr }) => ({
+    network,
+    bands,
+    ssid: qr.ssid,
+    qrText: wifiQrText(qr),
+  }));
 }
 
 /**
