@@ -4,7 +4,14 @@ import json
 from enum import StrEnum
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 class WifiBand(StrEnum):
@@ -56,10 +63,20 @@ class DecoNode(_RouterResponse):
     nickname: str | None = Field(
         default=None, description="設置場所の名前 (平文にデコード済み)"
     )
-    online: bool | None = Field(default=None, description="オンラインか")
+    group_status: str | None = Field(
+        default=None, description="メッシュへの参加状態 (例: connected)"
+    )
     inet_status: str | None = Field(
         default=None, description="ノードから見たインターネット到達性"
     )
+
+    @computed_field(description="オンラインか (group_status が無ければ null)")
+    @property
+    def online(self) -> bool | None:
+        # ルーターの device_list はノードの online を持たず、メッシュへの参加状態で表す。
+        if self.group_status is None:
+            return None
+        return self.group_status == "connected"
 
 
 class ClientDevice(_RouterResponse):

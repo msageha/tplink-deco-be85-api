@@ -6,6 +6,7 @@
 
 import json
 from base64 import b64encode
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,7 +33,7 @@ _DECO_NODE = {
     "hardware_ver": _text,
     "software_ver": _text,
     "device_ip": _text,
-    "online": _bool,
+    "group_status": st.none() | st.sampled_from(["connected", "disconnected"]) | _text,
     "inet_status": _text,
 }
 _CLIENT_DEVICE = {
@@ -70,6 +71,13 @@ class _NamedList:
     # ルーターが一覧を配列でなく、キー付きの table (空なら {}) で返しうるか
     table_form: bool = False
     params: dict[str, str] | None = None
+    # ルーターの応答に無く、API が他のフィールドから導いて返すフィールド
+    derived: Callable[[dict[str, Any]], dict[str, Any]] = lambda _: {}
+
+
+def _deco_online(item: dict[str, Any]) -> dict[str, Any]:
+    group_status = item.get("group_status")
+    return {"online": None if group_status is None else group_status == "connected"}
 
 
 _DEVICES = _NamedList(
@@ -79,6 +87,7 @@ _DEVICES = _NamedList(
     "device_list",
     ("nickname", "custom_nickname"),
     _DECO_NODE,
+    derived=_deco_online,
 )
 _CLIENTS = _NamedList(
     "/api/clients",
@@ -119,14 +128,15 @@ def _items(draw: st.DrawFn, *, named_list: _NamedList) -> list[dict[str, Any]]:
     macs += draw(st.lists(st.sampled_from(macs), max_size=2)) if macs else []
     optional = dict.fromkeys(named_list.names, _text) | named_list.model_fields
     fields = st.fixed_dictionaries({}, optional=optional)
-    unknown = unknown_fields(known={"mac", *optional})
+    derived = named_list.derived({})
+    unknown = unknown_fields(known={"mac", *optional, *derived})
     return [{"mac": mac} | draw(fields) | draw(unknown) for mac in macs]
 
 
 def _expected(items: list[dict[str, Any]], *, named_list: _NamedList) -> list[str]:
     """API が返すべき行。モデルが宣言したフィールドは、ルーターの応答に無ければ null で返る。"""
     declared = dict.fromkeys(named_list.model_fields)
-    return _rows([declared | item for item in items])
+    return _rows([declared | item | named_list.derived(item) for item in items])
 
 
 def _encode_names(item: dict[str, Any], *, names: tuple[str, ...]) -> dict[str, Any]:
