@@ -23,8 +23,7 @@ const BAND_HINTS: Record<WifiBandKey, string> = {
   band2_4: "壁越しや離れた部屋でもつながりやすい",
   band5_1: "近くの部屋で速い",
   band6: "対応する新しい機器で最も速い",
-  // MLO の書き込みは API が受け付けないので、MLO は表示だけにしている。
-  mlo: "Wi-Fi 7 対応の機器が複数の帯域を同時に使う。オン・オフや名前の変更は Deco アプリで行います",
+  mlo: "Wi-Fi 7 対応の機器が複数の帯域を同時に使う。オン・オフと名前・パスワードの変更は Deco アプリで行います",
 };
 const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
@@ -87,6 +86,7 @@ function BandCard({
   );
 }
 
+// 書き込みの API (band は band2_4 / band5_1 / band6 だけ) は MLO を受け付けないので、切り替えと変更を出さない。
 function MloNetwork({ network, current }: { network: WifiNetwork; current: WifiNetworkConfig }) {
   return (
     <WifiNetworkView
