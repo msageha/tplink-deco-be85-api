@@ -277,29 +277,23 @@ class WlanBandToggle(_Request):
 
 
 class GuestBandwidthLimit(BaseModel):
-    """ゲスト Wi-Fi の帯域制限。指定したフィールドだけを書き込む。"""
+    """
+    ゲスト Wi-Fi の帯域制限。
+
+    ルーターは、有効か・下りの上限・上りの上限のどれかが欠けた書き込みを拒むので、3 つとも受け取る。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    enable: bool | None = Field(default=None, description="帯域を制限するか")
-    downstream_bandwidth: int | None = Field(
-        default=None,
+    enable: bool = Field(description="帯域を制限するか")
+    downstream_bandwidth: int = Field(
         ge=0,
-        description="下りの上限。`POST /api/app/wireless/wlan/read` の値と同じ単位",
+        description="下りの上限 (kbps。Deco アプリは 1 Mbps を 1024 とする)",
     )
-    upstream_bandwidth: int | None = Field(
-        default=None,
+    upstream_bandwidth: int = Field(
         ge=0,
-        description="上りの上限。`POST /api/app/wireless/wlan/read` の値と同じ単位",
+        description="上りの上限 (kbps。Deco アプリは 1 Mbps を 1024 とする)",
     )
-
-    @model_validator(mode="after")
-    def _require_a_setting(self) -> Self:
-        if not self.model_dump(exclude_none=True):
-            raise ValueError(
-                "bandwidth_limit must include at least one field to update"
-            )
-        return self
 
 
 class WirelessSettings(BaseModel):
@@ -338,8 +332,7 @@ class WirelessSettings(BaseModel):
         default=None,
         ge=-1,
         description=(
-            "ゲスト Wi-Fi を有効にしておく期間。-1 は無期限、ほかの値は "
-            "`POST /api/app/wireless/wlan/read` の値と同じ単位 (guest のみ)"
+            "ゲスト Wi-Fi を有効にしておく期間 (秒)。-1 は無期限 (guest のみ)"
         ),
     )
     bandwidth_limit: GuestBandwidthLimit | None = Field(

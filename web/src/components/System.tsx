@@ -1,20 +1,14 @@
 import { useCallback, useState } from "react";
 
-import {
-  type FirmwareStatus,
-  getDevices,
-  getSystemFirmware,
-  postReboot,
-  postSystemLog,
-} from "@/api/generated";
-import { type Column, DataList } from "@/components/DataList";
+import { getDevices, postReboot, postSystemLog } from "@/api/generated";
+import { AutoUpdateCard } from "@/components/AutoUpdateCard";
+import { FirmwareCard } from "@/components/FirmwareCard";
+import { LedCard } from "@/components/LedCard";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
-import { ProblemText } from "@/components/ProblemText";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { describeProblem, type Problem } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 
@@ -96,88 +90,6 @@ function Reboot() {
   );
 }
 
-const FIRMWARE_TITLE: Column<FirmwareStatus> = {
-  label: "機種",
-  render: (node) => node.device_model ?? "-",
-};
-const FIRMWARE_BADGE: Column<FirmwareStatus> = {
-  label: "更新",
-  render: (node) => {
-    if (node.need_to_upgrade === null || node.need_to_upgrade === undefined) {
-      return <span className="badge badge-off">不明</span>;
-    }
-    return node.need_to_upgrade ? (
-      <span className="badge badge-warn">新しい版があります</span>
-    ) : (
-      <span className="badge badge-ok">最新です</span>
-    );
-  },
-};
-const FIRMWARE_COLUMNS: Column<FirmwareStatus>[] = [
-  { label: "現在", render: (node) => node.software_ver ?? "-" },
-  { label: "新しい版", render: (node) => node.new_version ?? "-" },
-  {
-    label: "MAC",
-    render: (node) => <span className="font-mono text-sm">{node.mac ?? "-"}</span>,
-  },
-];
-
-type FirmwareCheck =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "error"; problem: Problem }
-  | { status: "ok"; data: FirmwareStatus[] };
-
-function Firmware() {
-  const [check, setCheck] = useState<FirmwareCheck>({ status: "idle" });
-
-  // TP-Link cloud への問い合わせに数秒かかるので、開いたときには呼ばず、ボタンで確かめる。
-  function run() {
-    setCheck({ status: "loading" });
-    getSystemFirmware().then(
-      (data) => setCheck({ status: "ok", data }),
-      (error: unknown) => setCheck({ status: "error", problem: describeProblem(error) }),
-    );
-  }
-
-  return (
-    <section className="card space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="card-title">ソフトウェアの更新 (ファームウェア)</h2>
-        <button
-          className="button"
-          disabled={check.status === "loading"}
-          onClick={run}
-          type="button"
-        >
-          {check.status === "loading" ? "確認しています…" : "更新があるか確認する"}
-        </button>
-      </div>
-      {check.status === "idle" ? (
-        <p className="muted text-sm">
-          「更新があるか確認する」を押すと、各 Deco に新しいソフトウェアがあるかを TP-Link
-          のサーバーに問い合わせます (数秒かかります)。
-        </p>
-      ) : null}
-      {check.status === "error" ? (
-        <div className="text-red-800 dark:text-red-200" role="alert">
-          <ProblemText problem={check.problem} />
-        </div>
-      ) : null}
-      {check.status === "ok" ? (
-        <DataList
-          badge={FIRMWARE_BADGE}
-          columns={FIRMWARE_COLUMNS}
-          empty="ルーターが Deco の情報を返しませんでした。"
-          getKey={(node) => node.mac ?? node.software_ver ?? ""}
-          items={check.data}
-          title={FIRMWARE_TITLE}
-        />
-      ) : null}
-    </section>
-  );
-}
-
 /** ログの 1 ページ。ルーターが返す logList の行の本文と、その limit での総ページ数 (totalNum) を読む */
 function readLogPage(page: Record<string, unknown>): { lines: string[]; pageCount: number | null } {
   const list = page["logList"];
@@ -255,7 +167,9 @@ export function System() {
   return (
     <div className="space-y-4">
       <Reboot />
-      <Firmware />
+      <FirmwareCard />
+      <AutoUpdateCard />
+      <LedCard />
       <SystemLog />
     </div>
   );

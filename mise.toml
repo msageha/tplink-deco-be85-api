@@ -195,7 +195,7 @@ if [ "$redirect" != "307 $base/static/" ]; then
   echo "GET / did not redirect to /static/ ($redirect)" >&2
   exit 1
 fi
-for page in /static/ /static/clients/ /static/operations/ /static/system/ /static/wireless/; do
+for page in /static/ /static/clients/ /static/network/ /static/operations/ /static/system/ /static/wireless/; do
   # ページからルーターを操作できるので、別のサイトのページへの埋め込みを禁じるヘッダも見る
   # HTML は build し直すと読むファイルが変わるので、毎回検証させる (no-cache)
   if ! response=$(curl -sS -o "$body" -w '%{http_code}|%header{content-security-policy}|%header{cache-control}' --noproxy 127.0.0.1 --max-time 5 "$base$page") \\

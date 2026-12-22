@@ -58,7 +58,7 @@ _BANDWIDTH_FIELDS: dict[str, Any] = {
 _GUEST_ONLY_FIELDS: dict[str, Any] = {
     "host_isolation": st.booleans(),
     "access_duration": st.integers(min_value=-1),
-    "bandwidth_limit": _with_a_value(fields=_BANDWIDTH_FIELDS),
+    "bandwidth_limit": st.fixed_dictionaries(_BANDWIDTH_FIELDS),
 }
 
 
@@ -298,8 +298,6 @@ def _stored(key: str, *, value: Any) -> Any:
         return _b64(value)
     if key == "access_duration":
         return str(value)
-    if key == "bandwidth_limit":
-        return {k: v if k == "enable" else str(v) for k, v in value.items()}
     return value
 
 
@@ -328,7 +326,8 @@ def test_config_writes_given_fields_in_the_form_the_router_stores(
     """
     null のフィールドは書き込まず、network の省略は host を指す。
 
-    ssid / password は base64 にし、TMP が文字列で持つ数値 (access_duration・帯域の上限) は文字列にする。
+    ssid / password は base64 にし、access_duration は文字列にする。帯域の上限は、ルーターが文字列の
+    上限を拒むので数値のまま送る。
     channel / channel_width / mode は network によらず band の radio に TMP の名前で書く。
     """
     network, settings = target_and_settings
@@ -375,7 +374,11 @@ def test_config_sends_guest_and_radio_settings_in_the_deco_app_form(
         "channel_width": "HT40",
         "mode": "11ng",
         "access_duration": -1,
-        "bandwidth_limit": {"enable": True, "downstream_bandwidth": 102400},
+        "bandwidth_limit": {
+            "enable": True,
+            "downstream_bandwidth": 102400,
+            "upstream_bandwidth": 51200,
+        },
     }
 
     response = stack.api.post(
@@ -393,7 +396,8 @@ def test_config_sends_guest_and_radio_settings_in_the_deco_app_form(
                         "access_duration": "-1",
                         "bandwidth_limit": {
                             "enable": True,
-                            "downstream_bandwidth": "102400",
+                            "downstream_bandwidth": 102400,
+                            "upstream_bandwidth": 51200,
                         },
                     },
                     "radio": {"channel": "6", "htmode": "HT40", "hwmode": "11ng"},
@@ -448,7 +452,7 @@ _invalid_config = st.one_of(
         },
         optional={"network": st.just("host")},
     ),
-    # 帯域制限に書き込むフィールドが無い
+    # 帯域制限の 3 つのフィールド (有効か・下り・上り) のどれかが欠けているか null
     st.fixed_dictionaries(
         {
             "band": st.sampled_from(_BANDS),
@@ -456,7 +460,16 @@ _invalid_config = st.one_of(
             "settings": st.fixed_dictionaries(
                 {
                     "bandwidth_limit": st.fixed_dictionaries(
-                        {}, optional=dict.fromkeys(_BANDWIDTH_FIELDS, st.none())
+                        {},
+                        optional={
+                            key: strategy | st.none()
+                            for key, strategy in _BANDWIDTH_FIELDS.items()
+                        },
+                    ).filter(
+                        lambda limit: (
+                            len(limit) < len(_BANDWIDTH_FIELDS)
+                            or None in limit.values()
+                        )
                     )
                 }
             ),
@@ -475,7 +488,7 @@ _invalid_config = st.one_of(
                             ["downstream_bandwidth", "upstream_bandwidth"]
                         ).flatmap(
                             lambda k: st.fixed_dictionaries(
-                                {k: st.integers(max_value=-1)}
+                                {**_BANDWIDTH_FIELDS, k: st.integers(max_value=-1)}
                             )
                         )
                     }
@@ -506,7 +519,20 @@ _invalid_config = st.one_of(
     body={
         "band": "band6",
         "network": "guest",
-        "settings": {"bandwidth_limit": {"upstream_bandwidth": -1}},
+        "settings": {"bandwidth_limit": {"enable": True, "downstream_bandwidth": 1024}},
+    }
+)
+@example(
+    body={
+        "band": "band6",
+        "network": "guest",
+        "settings": {
+            "bandwidth_limit": {
+                "enable": True,
+                "downstream_bandwidth": 1024,
+                "upstream_bandwidth": -1,
+            }
+        },
     }
 )
 def test_invalid_config_is_rejected_without_writing(

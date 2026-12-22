@@ -8,12 +8,15 @@ import {
   type WifiNetworkConfig,
   type WirelessConfig,
 } from "@/api/generated";
+import { GuestLimits } from "@/components/GuestLimits";
 import { LoadView } from "@/components/LoadView";
+import { MloBands } from "@/components/MloBands";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WifiNetworkSettings } from "@/components/WifiNetworkSettings";
 import { WifiNetworkView } from "@/components/WifiNetworkView";
 import { WifiQrShare } from "@/components/WifiQrShare";
+import { WpsCard } from "@/components/WpsCard";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { AUTO_REFRESH_INTERVAL_MS, useLoad } from "@/lib/useLoad";
 import { BAND_LABELS, NETWORK_LABELS, sharedQrCodes, type WifiBandKey } from "@/lib/wifi";
@@ -23,7 +26,7 @@ const BAND_HINTS: Record<WifiBandKey, string> = {
   band2_4: "壁越しや離れた部屋でもつながりやすい",
   band5_1: "近くの部屋で速い",
   band6: "対応する新しい機器で最も速い",
-  mlo: "Wi-Fi 7 対応の機器が複数の帯域を同時に使う。オン・オフと名前・パスワードの変更は Deco アプリで行います",
+  mlo: "Wi-Fi 7 対応の機器が複数の帯域を同時に使う",
 };
 const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 const NETWORKS: WifiNetwork[] = ["host", "guest"];
@@ -67,10 +70,13 @@ function BandCard({
   band,
   networks,
   renderNetwork,
+  children,
 }: {
   band: WifiBandKey;
   networks: WifiBandConfig;
   renderNetwork: (network: WifiNetwork, current: WifiNetworkConfig) => ReactNode;
+  /** 帯域の Wi-Fi の後に出す、帯域全体の設定 */
+  children?: ReactNode;
 }) {
   return (
     <section className="card space-y-3">
@@ -82,11 +88,12 @@ function BandCard({
         const current = networks[network];
         return current ? <div key={network}>{renderNetwork(network, current)}</div> : null;
       })}
+      {children}
     </section>
   );
 }
 
-// 書き込みの API (band は band2_4 / band5_1 / band6 だけ) は MLO を受け付けないので、切り替えと変更を出さない。
+// ルーターの MLO の設定は家族用の 1 つだけを書けるので、ほかの Wi-Fi は表示だけにする。
 function MloNetwork({ network, current }: { network: WifiNetwork; current: WifiNetworkConfig }) {
   return (
     <WifiNetworkView
@@ -145,10 +152,21 @@ export function Wireless() {
                 band="mlo"
                 key="mlo"
                 networks={wlan.mlo}
-                renderNetwork={(network, current) => (
-                  <MloNetwork current={current} network={network} />
-                )}
-              />,
+                renderNetwork={(network, current) =>
+                  network === "host" ? (
+                    <WifiNetworkSettings
+                      band="mlo"
+                      current={current}
+                      network={network}
+                      onWrite={request}
+                    />
+                  ) : (
+                    <MloNetwork current={current} network={network} />
+                  )
+                }
+              >
+                <MloBands />
+              </BandCard>,
             );
           }
           return cards.length === 0 ? (
@@ -164,6 +182,11 @@ export function Wireless() {
           );
         }}
       </LoadView>
+      {/* ゲスト Wi-Fi の使わせ方と WPS は、Wi-Fi の設定と別の API で読むので、読めなくても上の表示を妨げない */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <GuestLimits />
+        <WpsCard />
+      </div>
       {dialog}
     </div>
   );
