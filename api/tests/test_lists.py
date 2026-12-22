@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 
 from tests.harness import RouterCall, Stack
 from tests.strategies import ok_envelope, ok_envelope_styles, unknown_fields
@@ -249,6 +249,16 @@ _inet_status = st.none() | st.sampled_from(["online", "offline"]) | st.text()
     wan_ip=_optional_text,
     dial_type=_optional_text,
     inet_status=st.tuples(_inet_status, _inet_status),
+)
+# 実機 (BE85) の device_list はノードの online を持たず、group_status だけを返す。
+@example(
+    devices=[{"mac": "m", "group_status": "connected"}],
+    clients=[],
+    cpu=None,
+    mem=None,
+    wan_ip=None,
+    dial_type=None,
+    inet_status=("online", None),
 )
 def test_dashboard_summarizes_router_state(  # noqa: PLR0913 - 生成する入力ごとの引数
     *,
