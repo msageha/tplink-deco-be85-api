@@ -39,7 +39,7 @@ class NetworkStatus(NamedTuple):
 
 
 class Gauge(NamedTuple):
-    """ラベルの無い 1 つの値のメトリクス。field は NetworkStatus と History で同じ名前のフィールド。"""
+    """メトリクスの名前と説明。field は値を持つフィールドの名前で、GAUGES の項目は NetworkStatus と History で共通。"""
 
     field: str
     name: str

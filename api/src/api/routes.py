@@ -37,6 +37,7 @@ from deco import (
     DecoClient,
     DecoConnectionError,
     DecoError,
+    DecoSessionError,
     Effect,
     LuciOperation,
     TmpClient,
@@ -250,17 +251,13 @@ class _MetricsReader:
         Raises:
             DecoAuthError: ログインできない。続けると失敗するログインを繰り返し、実機の回数制限を使うため。
             DecoConnectionError: Deco に届かない。続けると残りの問い合わせもそれぞれ timeout まで待つため。
-            DecoError: Deco がセッションを拒み続けた。
+            DecoSessionError: 再ログインしたセッションも拒まれた。続けると問い合わせごとにログインし直すため。
         """
         try:
             value = parse(await self._service.run(fetch))
-        except DecoAuthError, DecoConnectionError:
+        except DecoAuthError, DecoConnectionError, DecoSessionError:
             raise
         except DecoError as err:
-            # クライアントがセッションを捨てたのは、再ログインしたセッションも拒まれたとき。残りの問い合わせも
-            # ログインからやり直して拒まれるので、全体を失敗にする。
-            if not self._service.client.logged_in:
-                raise
             # 例外の文字列には応答の本文が入りうるので、ログには error_code だけを載せる。
             logger.warning(
                 "Failed to read %s from Deco (error_code=%s)", source, err.error_code
