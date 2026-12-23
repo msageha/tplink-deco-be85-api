@@ -3,6 +3,7 @@ GET /api/metrics: ネットワークの今の状態を Prometheus の text forma
 
 通信量はオンラインの端末の値 (kbps) で、端末ごとの系列は MAC アドレスと名前のラベルを持つ。
 ルーターが値を返さなかったものと、スピードテストの測っていない値 (負の数) は sample を出さない。
+Deco がエラーか不正な応答を返した問い合わせの値も出さず、deco_scrape_success が問い合わせごとの成否を示す。
 """
 
 import re
@@ -253,20 +254,84 @@ def test_metrics_speedtest_time_matches_speedtest_endpoint(stack: Stack) -> None
     assert samples["deco_speedtest_down_kbps"] == 883051
 
 
+_SOURCES = {
+    _DEVICE_LIST: "device_list",
+    _CLIENT_LIST: "client_list",
+    _PERFORMANCE: "performance",
+    _INTERNET: "internet",
+    _SPEEDTEST: "speedtest",
+}
+_ONLINE_CLIENT = {
+    "mac": "AA-BB-CC-DD-EE-FF",
+    "name": "phone",
+    "online": True,
+    "down_speed": 3,
+    "up_speed": 4,
+}
+# 各問い合わせが読めたときに出るラベルの無い sample。
+_PLAIN_BY_SOURCE = {
+    _DEVICE_LIST: {"deco_online_nodes"},
+    _CLIENT_LIST: {"deco_online_clients", "deco_down_kbps", "deco_up_kbps"},
+    _PERFORMANCE: {"deco_cpu_usage_ratio", "deco_memory_usage_ratio"},
+    _INTERNET: {"deco_internet_online"},
+    _SPEEDTEST: {"deco_speedtest_down_kbps", "deco_speedtest_timestamp_seconds"},
+}
+
+
 @pytest.mark.parametrize(
-    ("path", "result"),
+    ("path", "envelope"),
     [
-        (_DEVICE_LIST, {"device_list": "not a list"}),
-        (_PERFORMANCE, {"cpu_usage": "busy"}),
+        (_DEVICE_LIST, {"error_code": 0, "result": {"device_list": "not a list"}}),
+        (_CLIENT_LIST, {"error_code": -1}),
+        (_PERFORMANCE, {"error_code": 0, "result": {"cpu_usage": "busy"}}),
+        (_INTERNET, {"error_code": 0, "result": {"ipv4": "not an object"}}),
+        (_INTERNET, {"error_code": 0, "result": {"ipv4": {"inet_status": 1}}}),
+        (_SPEEDTEST, {"error_code": -1}),
     ],
-    ids=["device-list", "performance"],
+    ids=[
+        "device-list",
+        "client-list-error-code",
+        "performance",
+        "internet",
+        "internet-status-not-string",
+        "speedtest-error-code",
+    ],
 )
-def test_unexpected_router_response_is_502(
-    *, stack: Stack, path: str, result: dict[str, Any]
+def test_failed_query_drops_only_its_metrics(
+    *, stack: Stack, path: str, envelope: dict[str, Any]
 ) -> None:
+    """Deco が一部の問い合わせにエラーか不正な応答を返しても、ほかの問い合わせの値は返す。"""
     stack.reset()
-    _respond(stack, results={path: result})
+    _respond(
+        stack,
+        results={
+            _DEVICE_LIST: {"device_list": [{"group_status": "connected"}]},
+            _CLIENT_LIST: {"client_list": [_router_client(_ONLINE_CLIENT)]},
+            _PERFORMANCE: {"cpu_usage": 0.5, "mem_usage": 0.25},
+            _INTERNET: {"ipv4": {"inet_status": "online"}},
+            _SPEEDTEST: {
+                "ever_tested": True,
+                "down_speed": 1000,
+                "up_speed": -1,
+                "last_speed_test_time": 1,
+            },
+        },
+    )
+    stack.router.respond(path, envelope=envelope)
 
     response = stack.api.get("/api/metrics")
 
-    assert response.status_code == 502
+    assert response.status_code == 200
+    samples = _samples(response.text)
+    assert set(_plain(samples)) == set().union(
+        *(names for source, names in _PLAIN_BY_SOURCE.items() if source != path)
+    )
+    assert {
+        dict(labels)["source"]: value
+        for (name, labels), value in samples.items()
+        if name == "deco_scrape_success"
+    } == {source: float(p != path) for p, source in _SOURCES.items()}
+    client = ("AA-BB-CC-DD-EE-FF", "phone")
+    for metric, value in [("deco_client_down_kbps", 3), ("deco_client_up_kbps", 4)]:
+        expected = {} if path == _CLIENT_LIST else {client: value}
+        assert _per_client(samples, name=metric) == expected

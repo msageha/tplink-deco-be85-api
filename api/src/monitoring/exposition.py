@@ -1,6 +1,6 @@
 """/api/metrics が返す Prometheus のメトリクスの定義と、text format への変換。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 # Prometheus の text format (0.0.4)。
@@ -21,11 +21,12 @@ class NetworkStatus(NamedTuple):
     /api/metrics に出す、ネットワークの今の状態。
 
     値が無いものは None で、そのメトリクスは sample を出さない。名前は Gauge.field と History のフィールドで共通。
+    sources は Deco に問い合わせた情報の名前 → 読めたか。
     """
 
     internet_online: bool | None
-    online_nodes: int
-    online_clients: int
+    online_nodes: int | None
+    online_clients: int | None
     cpu_usage_ratio: float | None
     memory_usage_ratio: float | None
     down_kbps: int | None
@@ -34,6 +35,7 @@ class NetworkStatus(NamedTuple):
     speedtest_up_kbps: int | None
     speedtest_timestamp: int | None
     clients: Sequence[ClientTraffic]
+    sources: Mapping[str, bool]
 
 
 class Gauge(NamedTuple):
@@ -82,6 +84,11 @@ _SPEEDTEST_TIME = Gauge(
     "deco_speedtest_timestamp_seconds",
     "直近のスピードテストを測った時刻 (UNIX 時刻、秒)",
 )
+_SCRAPE_SUCCESS = Gauge(
+    "sources",
+    "deco_scrape_success",
+    "Deco からその情報を読めたか (1 = 読めた、0 = Deco がエラーか不正な応答を返した)",
+)
 _CLIENT_DOWN = Gauge(
     "down_kbps",
     "deco_client_down_kbps",
@@ -123,4 +130,9 @@ def render(status: NetworkStatus) -> str:
                 labels = f'mac="{_label_value(client.mac)}",name="{_label_value(client.name)}"'
                 samples += f"{gauge.name}{{{labels}}} {value}\n"
         blocks.append(_family(gauge, samples=samples))
+    samples = "".join(
+        f'{_SCRAPE_SUCCESS.name}{{source="{_label_value(source)}"}} {int(ok)}\n'
+        for source, ok in status.sources.items()
+    )
+    blocks.append(_family(_SCRAPE_SUCCESS, samples=samples))
     return "".join(blocks)

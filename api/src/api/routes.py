@@ -1,8 +1,10 @@
-from collections.abc import Iterable
+import logging
+from collections.abc import Callable, Iterable
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import ValidationError
 
 from api.models import (
     ClientDevice,
@@ -31,7 +33,9 @@ from api.service import ClientService
 from deco import (
     LUCI_OPERATIONS,
     TMP_OPERATIONS,
+    DecoAuthError,
     DecoClient,
+    DecoConnectionError,
     DecoError,
     Effect,
     LuciOperation,
@@ -47,6 +51,8 @@ from monitoring import (
     PrometheusClient,
     render,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
@@ -97,11 +103,16 @@ def _internet_online(internet: dict[str, Any]) -> bool | None:
     `admin/network?form=internet` の応答で、IPv4 か IPv6 のどちらかがインターネットにつながっているか。
 
     ルーターがどちらの状態も返さなければ None。
+
+    Raises:
+        DecoError: 状態が文字列でない (ルーターの不正な応答)。
     """
     statuses = [
         _object(internet.get(version)).get("inet_status")
         for version in ("ipv4", "ipv6")
     ]
+    if not all(status is None or isinstance(status, str) for status in statuses):
+        raise DecoError("Deco returned an unexpected response: inet_status")
     if all(status is None for status in statuses):
         return None
     return "online" in statuses
@@ -169,33 +180,44 @@ async def prometheus_metrics(service: Service) -> PlainTextResponse:
     インターネットの接続・Deco と端末の台数・通信量・CPU とメモリ・直近のスピードテストを Prometheus の text format で返す。
 
     通信量はオンラインの端末の値で、ルーターが値を返さなかったもの (合計は、値を返さなかった端末があるとき) は
-    sample を省く。
+    sample を省く。Deco が一部の問い合わせにエラーか不正な応答を返したら、読めた値だけを返し、
+    deco_scrape_success で読めなかった問い合わせを示す。
     """
-    decos = [
-        DecoNode.model_validate(d)
-        for d in await service.run(service.client.get_device_list)
-    ]
-    every_client = [
-        ClientDevice.model_validate(c)
-        for c in await service.run(service.client.get_client_list)
-    ]
-    clients = [c for c in every_client if c.online is True]
-    performance = Performance.model_validate(
-        await service.run(service.client.get_performance)
+    reader = _MetricsReader(service)
+    client = service.client
+    decos = await reader.read(
+        "device_list",
+        fetch=client.get_device_list,
+        parse=lambda result: [DecoNode.model_validate(d) for d in result],
     )
-    internet = await service.run(service.client.get_internet)
-    speedtest = SpeedTest.model_validate(
-        await service.run(service.client.get_speedtest_result)
+    every_client = await reader.read(
+        "client_list",
+        fetch=client.get_client_list,
+        parse=lambda result: [ClientDevice.model_validate(c) for c in result],
     )
-    tested = speedtest.ever_tested is True
+    performance = await reader.read(
+        "performance", fetch=client.get_performance, parse=Performance.model_validate
+    )
+    internet_online = await reader.read(
+        "internet", fetch=client.get_internet, parse=_internet_online
+    )
+    speedtest = await reader.read(
+        "speedtest", fetch=client.get_speedtest_result, parse=SpeedTest.model_validate
+    )
+    clients = (
+        None if every_client is None else [c for c in every_client if c.online is True]
+    )
+    tested = speedtest is not None and speedtest.ever_tested is True
     status = NetworkStatus(
-        internet_online=_internet_online(internet),
-        online_nodes=sum(1 for d in decos if d.online is True),
-        online_clients=len(clients),
-        cpu_usage_ratio=performance.cpu_usage,
-        memory_usage_ratio=performance.mem_usage,
-        down_kbps=_total(c.down_speed for c in clients),
-        up_kbps=_total(c.up_speed for c in clients),
+        internet_online=internet_online,
+        online_nodes=(
+            None if decos is None else sum(1 for d in decos if d.online is True)
+        ),
+        online_clients=None if clients is None else len(clients),
+        cpu_usage_ratio=None if performance is None else performance.cpu_usage,
+        memory_usage_ratio=None if performance is None else performance.mem_usage,
+        down_kbps=None if clients is None else _total(c.down_speed for c in clients),
+        up_kbps=None if clients is None else _total(c.up_speed for c in clients),
         speedtest_down_kbps=_measured(speedtest.down_speed) if tested else None,
         speedtest_up_kbps=_measured(speedtest.up_speed) if tested else None,
         speedtest_timestamp=speedtest.last_speed_test_time if tested else None,
@@ -204,11 +226,53 @@ async def prometheus_metrics(service: Service) -> PlainTextResponse:
             ClientTraffic(
                 mac=c.mac, name=c.name or "", down_kbps=c.down_speed, up_kbps=c.up_speed
             )
-            for c in clients
+            for c in clients or []
             if c.mac is not None
         ],
+        sources=reader.succeeded,
     )
     return PlainTextResponse(render(status), media_type=CONTENT_TYPE)
+
+
+class _MetricsReader:
+    """/api/metrics のための Deco への問い合わせと、問い合わせごとの成否。"""
+
+    def __init__(self, service: ClientService[DecoClient]) -> None:
+        self._service = service
+        self.succeeded: dict[str, bool] = {}
+
+    async def read[R, T](
+        self, source: str, *, fetch: Callable[[], R], parse: Callable[[R], T]
+    ) -> T | None:
+        """
+        fetch の応答を parse した値。Deco がエラーか不正な応答を返したら None。
+
+        Raises:
+            DecoAuthError: ログインできない。続けると失敗するログインを繰り返し、実機の回数制限を使うため。
+            DecoConnectionError: Deco に届かない。続けると残りの問い合わせもそれぞれ timeout まで待つため。
+            DecoError: Deco がセッションを拒み続けた。
+        """
+        try:
+            value = parse(await self._service.run(fetch))
+        except DecoAuthError, DecoConnectionError:
+            raise
+        except DecoError as err:
+            # クライアントがセッションを捨てたのは、再ログインしたセッションも拒まれたとき。残りの問い合わせも
+            # ログインからやり直して拒まれるので、全体を失敗にする。
+            if not self._service.client.logged_in:
+                raise
+            # 例外の文字列には応答の本文が入りうるので、ログには error_code だけを載せる。
+            logger.warning(
+                "Failed to read %s from Deco (error_code=%s)", source, err.error_code
+            )
+        except ValidationError:
+            # 例外の文字列には応答の値 (端末の名前など) が入るので、ログに載せない。
+            logger.warning("Deco returned an unexpected response for %s", source)
+        else:
+            self.succeeded[source] = True
+            return value
+        self.succeeded[source] = False
+        return None
 
 
 def _total(values: Iterable[int | None]) -> int | None:
