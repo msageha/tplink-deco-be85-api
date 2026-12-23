@@ -19,7 +19,7 @@ api/
       client.py        ログイン・再ログイン・エンドポイント呼び出し (DecoClient)
       tmp.py           Deco アプリの経路 (TLS + TPAP + TMP) の接続と opcode の呼び出し (TmpClient)
       catalog.py       ファームウェアから復元した luci form と TMP opcode の一覧
-      exceptions.py    DecoError / DecoAuthError / DecoConnectionError
+      exceptions.py    DecoError と、その派生 (ログイン・接続・再ログイン後の拒否・要求の大きさの失敗)
     monitoring/      Prometheus のメトリクス・推移と、ログの Loki への送信 (FastAPI 非依存)
       exposition.py    メトリクスの名前と意味、NetworkStatus から text format への変換 (/api/metrics)
       models.py        推移の応答モデル (History) と、Prometheus・Loki の要求・応答の形

@@ -193,27 +193,28 @@ scrape_configs:
       - targets: ["192.168.1.10:8000"] # このサーバー
 ```
 
-| メトリクス                                           | 内容                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `deco_internet_online`                               | インターネットにつながっているか (1 / 0。IPv4 か IPv6 のどちらかがつながっていれば 1) |
-| `deco_online_nodes`                                  | オンラインの Deco の台数                                                              |
-| `deco_online_clients`                                | オンラインの端末の台数                                                                |
-| `deco_cpu_usage_ratio`                               | Deco の CPU 使用率 (0〜1)                                                             |
-| `deco_memory_usage_ratio`                            | Deco のメモリ使用率 (0〜1)                                                            |
-| `deco_down_kbps`・`deco_up_kbps`                     | オンラインの端末の下り・上りの通信量の合計 (kbps。端末どうしの LAN 内の通信も含む)    |
-| `deco_client_down_kbps`・`deco_client_up_kbps`       | オンラインの端末ごとの下り・上りの通信量 (kbps)。ラベル `mac`・`name`                 |
-| `deco_speedtest_down_kbps`・`deco_speedtest_up_kbps` | 直近のスピードテストで測った下り・上りの速度 (kbps)                                   |
-| `deco_speedtest_timestamp_seconds`                   | 直近のスピードテストを測った時刻 (UNIX 時刻)                                          |
+| メトリクス                                           | 内容                                                                                                                                 |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `deco_internet_online`                               | インターネットにつながっているか (1 / 0。IPv4 か IPv6 のどちらかがつながっていれば 1)                                                |
+| `deco_online_nodes`                                  | オンラインの Deco の台数                                                                                                             |
+| `deco_online_clients`                                | オンラインの端末の台数                                                                                                               |
+| `deco_cpu_usage_ratio`                               | Deco の CPU 使用率 (0〜1)                                                                                                            |
+| `deco_memory_usage_ratio`                            | Deco のメモリ使用率 (0〜1)                                                                                                           |
+| `deco_down_kbps`・`deco_up_kbps`                     | オンラインの端末の下り・上りの通信量の合計 (kbps。端末どうしの LAN 内の通信も含む)                                                   |
+| `deco_client_down_kbps`・`deco_client_up_kbps`       | オンラインの端末ごとの下り・上りの通信量 (kbps)。ラベル `mac`・`name`                                                                |
+| `deco_speedtest_down_kbps`・`deco_speedtest_up_kbps` | 直近のスピードテストで測った下り・上りの速度 (kbps)                                                                                  |
+| `deco_speedtest_timestamp_seconds`                   | 直近のスピードテストを測った時刻 (UNIX 時刻)                                                                                         |
+| `deco_scrape_success`                                | Deco への問い合わせごとに、読めたか (1 / 0)。ラベル `source` は `device_list`・`client_list`・`performance`・`internet`・`speedtest` |
 
-Deco が値を返さなかったメトリクス (通信量の合計は、値を返さなかった端末があるとき) と、スピードテストの測っていない値は sample を出しません。Deco に接続できないときは `/api/metrics` が 502 / 504 を返すので、その scrape は失敗します (Prometheus の `up` が 0 になる)。
+Deco が値を返さなかったメトリクス (通信量の合計は、値を返さなかった端末があるとき) と、スピードテストの測っていない値は sample を出しません。Deco が一部の問い合わせにエラーか不正な応答を返したときは、その問い合わせから作るメトリクスだけを省き、`deco_scrape_success` のその `source` を 0 にします。Deco に接続できないとき・ログインできないとき・再ログインしたセッションも拒まれたときは、`/api/metrics` が 504 / 401 / 502 を返すので、その scrape は失敗します (Prometheus の `up` が 0 になる)。
 
-`/api/history?range=24h` (`range` は `6h`・`24h`・`7d`・`30d`) は、端末ごとの通信量を除く各メトリクスの推移を 360 点前後で返します。各点は、その時刻までの点の間隔 (5 分未満なら 5 分) の平均です。scrape の間隔は 5 分以下にしてください (長いと、短い期間の推移が途切れます)。推移はメトリクスを名前だけで探し、job やラベルを区別せずに 1 本にまとめます (同じ時刻に複数の値があれば大きい方)。同じ Deco を job やラベルを変えて scrape し直しても記録がつながる一方、1 つの Prometheus で複数の Deco を記録すると区別できません。遡れる期間は Prometheus の保持期間までです。
+`/api/history?range=24h` (`range` は `6h`・`24h`・`7d`・`30d`) は、上の表のメトリクスのうち、端末ごとの通信量・スピードテストの時刻・`deco_scrape_success` を除くものの推移を 360 点前後で返します。各点は、その時刻までの点の間隔 (5 分未満なら 5 分) の平均です。scrape の間隔は 5 分以下にしてください (長いと、短い期間の推移が途切れます)。推移はメトリクスを名前だけで探し、job やラベルを区別せずに 1 本にまとめます (同じ時刻に複数の値があれば大きい方)。同じ Deco を job やラベルを変えて scrape し直しても記録がつながる一方、1 つの Prometheus で複数の Deco を記録すると区別できません。遡れる期間は Prometheus の保持期間までです。
 
 ### ログ
 
 `LOKI_URL` を設定すると、`LOG_SHIPPING_INTERVAL` 秒ごとに Deco のシステムログ (全重要度) を読み、前回より新しい行を Loki の push API へ送ります。Deco は直近のログだけを持ち、古い行から消していくので、ログが多いと間隔より前の行が消えることがあります (送れなかった行は次の回に送りますが、それまでに消えた行は送れません)。
 
-- 各行はラベル `service_name="deco"` と `level` (行の `daemon.err` の `err` などの重要度。読み取れない行は `unknown`) を付け、元の行のまま送ります。
+- 各行はラベル `service="deco"` と `level` (行の `daemon.err` の `err` などの重要度。読み取れない行は `unknown`) を付け、元の行のまま送ります。Loki 3.0 以降は既定で `service_name="deco"` も付けるので、どちらのラベルでも選べます。
 - Deco は時刻をタイムゾーン無しで書くので、Deco に設定したタイムゾーン (`/api/device/time` の `timezone`) の時刻として解釈します。夏時間には対応しません。
 - どの行まで送ったかは、時刻ではなく Deco が持つ行の順で判断するので、Deco の時計が戻った後の行も送ります。
 - 秒より細かい時刻が無いので、その秒の中での順番をナノ秒として足します。Loki は同じラベル・同じ時刻・同じ行を 1 つにまとめるので、サーバーの起動直後に Deco が持つ全部の行を送り直しても、普通は重複しません。

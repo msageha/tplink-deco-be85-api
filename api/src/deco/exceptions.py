@@ -10,6 +10,10 @@ class DecoAuthError(DecoError):
     """ログイン失敗。"""
 
 
+class DecoSessionError(DecoError):
+    """再ログインしたセッションもルーターに拒まれた。"""
+
+
 class DecoConnectionError(DecoError):
     """ルーターへ到達できない (タイムアウト・接続拒否など)。"""
 

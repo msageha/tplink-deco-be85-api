@@ -13,6 +13,7 @@ from deco.exceptions import (
     DecoConnectionError,
     DecoError,
     DecoRequestTooLargeError,
+    DecoSessionError,
 )
 from deco.tmp import TmpClient, TmpCredentials
 
@@ -24,6 +25,7 @@ __all__ = [
     "DecoConnectionError",
     "DecoError",
     "DecoRequestTooLargeError",
+    "DecoSessionError",
     "DecoTls",
     "Effect",
     "LuciOperation",

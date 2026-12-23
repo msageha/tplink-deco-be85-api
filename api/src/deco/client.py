@@ -11,7 +11,12 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from deco.crypto import SessionCipher, rsa_encrypt
-from deco.exceptions import DecoAuthError, DecoConnectionError, DecoError
+from deco.exceptions import (
+    DecoAuthError,
+    DecoConnectionError,
+    DecoError,
+    DecoSessionError,
+)
 
 # ルーターがパスワードの不一致で返す error_code。応答には failureCount と attemptsAllowed が付く。
 _PASSWORD_MISMATCH = -5002
@@ -217,9 +222,30 @@ class DecoClient:
                 f"Invalid HTTP response from Deco at {self.host}: {type(err).__name__}"
             ) from err
 
+    def _login_post(
+        self,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        data: dict[str, str] | None = None,
+    ) -> requests.Response:
+        """
+        ログインの要求を送る。
+
+        Raises:
+            DecoAuthError: 応答を読めない (ログインのほかの不正な応答と同じく、ログインの失敗として扱う)。
+            DecoConnectionError: ルーターへ到達できない。
+        """
+        try:
+            return self._post(path, params=params, data=data)
+        except DecoConnectionError:
+            raise
+        except DecoError as err:
+            raise DecoAuthError(f"Unexpected login response: {err}") from err
+
     def _login_form(self, form: str) -> dict[str, Any]:
         """ログイン前に無認証で読める form (keys / auth) の result を返す。"""
-        resp = self._post(f"login?form={form}", params={"operation": "read"})
+        resp = self._login_post(f"login?form={form}", params={"operation": "read"})
         try:
             resp.raise_for_status()
             return _json_safe(resp.json()["result"])
@@ -253,7 +279,7 @@ class DecoClient:
             form = cipher.encrypt(json.dumps(body), login=True)
         except (KeyError, TypeError, ValueError) as err:
             raise DecoAuthError(f"Unexpected login keys: {keys} / {auth}") from err
-        resp = self._post("login?form=login", data=form)
+        resp = self._login_post("login?form=login", data=form)
         try:
             resp.raise_for_status()
             envelope = _decrypt_envelope(resp.json(), cipher=cipher)
@@ -302,6 +328,7 @@ class DecoClient:
 
         Raises:
             DecoAuthError: ログインに失敗した、または前にパスワードを拒否された (ルーターには送らない)。
+            DecoSessionError: 再ログインしたセッションも拒まれた。
             DecoError: ルーターに到達できない、または不正な応答。
         """
         if self._cipher is None and self._password_rejected:
@@ -335,7 +362,7 @@ class DecoClient:
             self._cipher = None
             # 一度だけ再ログインして再送する。
             if not retry:
-                raise DecoError(
+                raise DecoSessionError(
                     f"Deco rejected request '{path}' (HTTP {resp.status_code}): "
                     f"{_excerpt(resp)}",
                     error_code=_numeric_code(cast("dict[str, Any]", envelope))

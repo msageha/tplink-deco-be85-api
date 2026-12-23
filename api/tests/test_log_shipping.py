@@ -127,22 +127,22 @@ def test_logs_are_shipped_with_deco_time_and_level(tmp_path: Path) -> None:
 
         assert stack.loki.lines == [
             LokiLine(
-                {"service_name": "deco", "level": "err"},
+                {"service": "deco", "level": "err"},
                 _ns(_START, position=0),
                 lines[0],
             ),
             LokiLine(
-                {"service_name": "deco", "level": "err"},
+                {"service": "deco", "level": "err"},
                 _ns(_START, position=1),
                 lines[1],
             ),
             LokiLine(
-                {"service_name": "deco", "level": "unknown"},
+                {"service": "deco", "level": "unknown"},
                 _ns(_START, position=2),
                 lines[2],
             ),
             LokiLine(
-                {"service_name": "deco", "level": "info"},
+                {"service": "deco", "level": "info"},
                 _ns(later, position=0),
                 lines[3],
             ),
