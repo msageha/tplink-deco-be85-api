@@ -135,20 +135,21 @@ ban-relative-imports = "all"
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "__future__.annotations".msg = "annotations are evaluated lazily on Python 3.14 (PEP 649); do not import annotations from __future__"
 # api/ 直下から実行すると src.<module> でも import できてしまい、import-linter の層の検査をすり抜ける。
-"src".msg = "import from the top-level packages under src (api, deco, main, settings), not through src"
+"src".msg = "import from the top-level packages under src (api, monitoring, deco, main, settings), not through src"
 
 [tool.importlinter]
 # src 直下の main.py と settings.py は package ではないので root にできない。
-# deco から 2 つへの依存は、root の外のモジュールとして forbidden 契約で検査する。
-root_packages = ["api", "deco"]
+# monitoring・deco から 2 つへの依存は、root の外のモジュールとして forbidden 契約で検査する。
+root_packages = ["api", "monitoring", "deco"]
 # 外部パッケージ (fastapi・starlette・Crypto・requests・pydantic_settings) の直接の import も、protected・forbidden 契約で検査する。
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "api は deco に依存し、deco は api に依存しない"
+name = "api は monitoring・deco に、monitoring は deco に依存し、逆には依存しない"
 type = "layers"
 layers = [
   "api",
+  "monitoring",
   "deco",
 ]
 
@@ -159,17 +160,17 @@ source_modules = ["api"]
 forbidden_modules = ["main"]
 
 [[tool.importlinter.contracts]]
-name = "deco は FastAPI 層の組み立て (main) と環境変数の設定 (settings) に依存しない"
+name = "monitoring・deco は FastAPI 層の組み立て (main) と環境変数の設定 (settings) に依存しない"
 type = "forbidden"
-source_modules = ["deco"]
+source_modules = ["monitoring", "deco"]
 forbidden_modules = ["main", "settings"]
 
 [[tool.importlinter.contracts]]
-name = "api の層は routes・web から models・service へ一方向に依存する"
+name = "api の層は routes・web・background から models・service へ一方向に依存する"
 type = "layers"
 containers = ["api"]
 layers = [
-  "routes | web",
+  "routes | web | background",
   "models | service",
 ]
 exhaustive = true
@@ -181,6 +182,17 @@ containers = ["deco"]
 layers = [
   "client | tmp",
   "crypto | exceptions | catalog | spake2p",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "monitoring の層は prometheus・loki から exposition・models・logs、exceptions へ一方向に依存する"
+type = "layers"
+containers = ["monitoring"]
+layers = [
+  "prometheus | loki",
+  "exposition | models | logs",
+  "exceptions",
 ]
 exhaustive = true
 
@@ -197,15 +209,15 @@ protected_modules = ["Crypto"]
 allowed_importers = ["deco.crypto", "deco.spake2p"]
 
 [[tool.importlinter.contracts]]
-name = "HTTP client を直接 import するのは deco.client だけ"
+name = "HTTP client を直接 import するのは deco.client と monitoring.prometheus・monitoring.loki だけ"
 type = "protected"
 protected_modules = ["requests"]
-allowed_importers = ["deco.client"]
+allowed_importers = ["deco.client", "monitoring.prometheus", "monitoring.loki"]
 
 [[tool.importlinter.contracts]]
 name = "環境変数の読み込みは root の外の settings だけが行う"
 type = "forbidden"
-source_modules = ["api", "deco"]
+source_modules = ["api", "monitoring", "deco"]
 forbidden_modules = ["pydantic_settings"]
 
 [tool.ty.environment]

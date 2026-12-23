@@ -2,12 +2,13 @@ import asyncio
 from collections.abc import Callable
 
 
-class DecoService[C]:
+class ClientService[C]:
     """
-    同期のクライアント (DecoClient・TmpClient) を event loop から使うためのラッパー。
+    同期のクライアント (DecoClient・TmpClient・PrometheusClient) を event loop から使うためのラッパー。
 
-    クライアントはセッション状態を持ち並行利用できないので、呼び出しを lock で直列化し
-    worker thread で実行する。lock は呼び出し元の cancel ではなく worker の完了で放す。
+    呼び出しを lock で直列化し worker thread で実行する。lock は呼び出し元の cancel ではなく worker の完了で放す。
+    DecoClient・TmpClient はセッション状態を持ち並行利用できないため、PrometheusClient は打ち切られた要求の
+    worker thread が積み重なって、ほかの呼び出しが使う thread を使い切らないようにするため。
     """
 
     def __init__(self, client: C) -> None:

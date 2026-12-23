@@ -12,6 +12,9 @@ import requests
 from deco.crypto import SessionCipher, rsa_encrypt
 from deco.exceptions import DecoAuthError, DecoConnectionError, DecoError
 
+# ルーターがパスワードの不一致で返す error_code。応答には failureCount と attemptsAllowed が付く。
+_PASSWORD_MISMATCH = -5002
+
 
 def _named_items(
     result: dict[str, Any], *, key: str, names: tuple[str, ...]
@@ -144,6 +147,9 @@ class DecoClient:
         self._cipher: SessionCipher | None = None
         self._stok = ""
         self._sysauth = ""
+        # パスワードを拒否されたら、login を明示的に呼んで成功するまで自動ではログインしない。
+        # 定期の読み取りが誤ったパスワードで試し続けると、ルーターの失敗回数の上限を使い切るため。
+        self._password_rejected = False
 
     @property
     def logged_in(self) -> bool:
@@ -191,6 +197,8 @@ class DecoClient:
         """
         ログインし、セッション (暗号鍵・stok・sysauth cookie) を作り直す。
 
+        前にパスワードを拒否されていても、ルーターに送って確かめる。
+
         Raises:
             DecoAuthError: パスワード不一致や想定外の応答。
             DecoConnectionError: ルーターへ到達できない。
@@ -227,12 +235,14 @@ class DecoClient:
             or not isinstance(stok, str)
             or not stok
         ):
-            # パスワード不一致は error_code -5002 と failureCount / attemptsAllowed で返る。
+            if _numeric_code(envelope) == _PASSWORD_MISMATCH:
+                self._password_rejected = True
             raise DecoAuthError(f"Login failed (check PASSWORD): {envelope}")
         sysauth = resp.cookies.get("sysauth")
         if sysauth is None or not sysauth:
             raise DecoAuthError("Login succeeded but no sysauth cookie was returned")
         self._cipher, self._stok, self._sysauth = cipher, stok, sysauth
+        self._password_rejected = False
         return cipher
 
     def logout(self) -> None:
@@ -252,7 +262,17 @@ class DecoClient:
     def _send(
         self, path: str, *, body: dict[str, Any], retry: bool = True
     ) -> dict[str, Any]:
-        """本文を暗号化して POST し、復号した envelope を返す。"""
+        """
+        本文を暗号化して POST し、復号した envelope を返す。セッションが無ければログインする。
+
+        Raises:
+            DecoAuthError: ログインに失敗した、または前にパスワードを拒否された (ルーターには送らない)。
+            DecoError: ルーターに到達できない、または不正な応答。
+        """
+        if self._cipher is None and self._password_rejected:
+            raise DecoAuthError(
+                "Deco rejected PASSWORD; fix it and restart the server, or retry with POST /api/login"
+            )
         cipher = self._cipher or self.login()
         resp = self._post(path, data=cipher.encrypt(json.dumps(body)))
         try:
@@ -477,15 +497,32 @@ class DecoClient:
         作らせてから read する。index は 0 始まりのページ番号、limit は 1 ページの件数で、
         応答の totalNum はその limit での総ページ数。
         """
+        self.build_system_log(level=level)
+        return self.read_system_log(index=index, limit=limit)
+
+    def build_system_log(self, *, level: int) -> None:
+        """ルーター側に、level (get_log_types の value。8 = ALL) で絞ったログのスナップショットを作らせる。"""
         self.request(
             "admin/log_export?form=feedback_log",
             operation="build",
             params={"level": level},
         )
+
+    def read_system_log(self, *, index: int, limit: int) -> dict[str, Any]:
+        """
+        直前の build_system_log が作ったスナップショットを 1 ページ分読む。
+
+        ページは古い行から順に並び、index は 0 始まりのページ番号、limit は 1 ページの件数で、
+        応答の totalNum はその limit での総ページ数。
+        """
         return self._read(
             "admin/log_export?form=feedback_log",
             params={"index": index, "limit": limit},
         )
+
+    def start_speedtest(self) -> None:
+        """回線のスピードテストを始める。結果は終わった後 (1 分ほど) に get_speedtest_result で読む。"""
+        self.request("admin/device?form=speedtest", operation="write")
 
     def check_firmware(self) -> list[dict[str, Any]]:
         """TP-Link cloud に各ノードの最新ファームウェアを問い合わせる (数秒かかる)。"""

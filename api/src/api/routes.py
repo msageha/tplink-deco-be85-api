@@ -1,6 +1,8 @@
+from collections.abc import Iterable
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 
 from api.models import (
     ClientDevice,
@@ -25,7 +27,7 @@ from api.models import (
     WirelessPower,
     WlanBandToggle,
 )
-from api.service import DecoService
+from api.service import ClientService
 from deco import (
     LUCI_OPERATIONS,
     TMP_OPERATIONS,
@@ -36,22 +38,44 @@ from deco import (
     TmpClient,
     TmpOperation,
 )
+from monitoring import (
+    CONTENT_TYPE,
+    ClientTraffic,
+    History,
+    HistoryRange,
+    NetworkStatus,
+    PrometheusClient,
+    render,
+)
 
 router = APIRouter(prefix="/api")
 
 
-def _get_service(request: Request) -> DecoService[DecoClient]:
-    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
-    return cast("DecoService[DecoClient]", request.app.state.deco)
+def _get_service(request: Request) -> ClientService[DecoClient]:
+    # app.state は型を持たない入れ物で、main.py の lifespan が ClientService を入れる。
+    return cast("ClientService[DecoClient]", request.app.state.deco)
 
 
-def _get_tmp_service(request: Request) -> DecoService[TmpClient]:
-    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
-    return cast("DecoService[TmpClient]", request.app.state.tmp)
+def _get_tmp_service(request: Request) -> ClientService[TmpClient]:
+    # app.state は型を持たない入れ物で、main.py の lifespan が ClientService を入れる。
+    return cast("ClientService[TmpClient]", request.app.state.tmp)
 
 
-type Service = Annotated[DecoService[DecoClient], Depends(_get_service)]
-type TmpService = Annotated[DecoService[TmpClient], Depends(_get_tmp_service)]
+def _get_prometheus(request: Request) -> ClientService[PrometheusClient]:
+    # main.py の lifespan が、PROMETHEUS_URL があれば ClientService を、無ければ None を入れる。
+    prometheus = cast(
+        "ClientService[PrometheusClient] | None", request.app.state.prometheus
+    )
+    if prometheus is None:
+        raise HTTPException(
+            status_code=404, detail="History is unavailable: PROMETHEUS_URL is not set"
+        )
+    return prometheus
+
+
+type Service = Annotated[ClientService[DecoClient], Depends(_get_service)]
+type TmpService = Annotated[ClientService[TmpClient], Depends(_get_tmp_service)]
+type Prometheus = Annotated[ClientService[PrometheusClient], Depends(_get_prometheus)]
 
 
 def _object(value: Any) -> dict[str, Any]:
@@ -66,6 +90,21 @@ def _object(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise DecoError("Deco returned an unexpected response: not a JSON object")
     return cast("dict[str, Any]", value)
+
+
+def _internet_online(internet: dict[str, Any]) -> bool | None:
+    """
+    `admin/network?form=internet` の応答で、IPv4 か IPv6 のどちらかがインターネットにつながっているか。
+
+    ルーターがどちらの状態も返さなければ None。
+    """
+    statuses = [
+        _object(internet.get(version)).get("inet_status")
+        for version in ("ipv4", "ipv6")
+    ]
+    if all(status is None for status in statuses):
+        return None
+    return "online" in statuses
 
 
 @router.get("/health", tags=["system"])
@@ -106,10 +145,7 @@ async def dashboard(service: Service) -> DashboardSummary:
     wan_ip = _object(wan.get("ip_info")).get("ip")
     internet = await service.run(service.client.get_internet)
     return DashboardSummary(
-        internet_online=any(
-            _object(internet.get(version)).get("inet_status") == "online"
-            for version in ("ipv4", "ipv6")
-        ),
+        internet_online=_internet_online(internet) is True,
         connection_type=wan.get("dial_type"),
         wan_ipv4=wan_ip,
         cpu_usage=performance.get("cpu_usage"),
@@ -120,6 +156,90 @@ async def dashboard(service: Service) -> DashboardSummary:
         ),
         decos=[DecoNode.model_validate(d) for d in decos],
     )
+
+
+@router.get(
+    "/metrics",
+    tags=["status"],
+    response_class=PlainTextResponse,
+    responses={200: {"content": {CONTENT_TYPE: {}}}},
+)
+async def prometheus_metrics(service: Service) -> PlainTextResponse:
+    """
+    インターネットの接続・Deco と端末の台数・通信量・CPU とメモリ・直近のスピードテストを Prometheus の text format で返す。
+
+    通信量はオンラインの端末の値で、ルーターが値を返さなかったもの (合計は、値を返さなかった端末があるとき) は
+    sample を省く。
+    """
+    decos = [
+        DecoNode.model_validate(d)
+        for d in await service.run(service.client.get_device_list)
+    ]
+    every_client = [
+        ClientDevice.model_validate(c)
+        for c in await service.run(service.client.get_client_list)
+    ]
+    clients = [c for c in every_client if c.online is True]
+    performance = Performance.model_validate(
+        await service.run(service.client.get_performance)
+    )
+    internet = await service.run(service.client.get_internet)
+    speedtest = SpeedTest.model_validate(
+        await service.run(service.client.get_speedtest_result)
+    )
+    tested = speedtest.ever_tested is True
+    status = NetworkStatus(
+        internet_online=_internet_online(internet),
+        online_nodes=sum(1 for d in decos if d.online is True),
+        online_clients=len(clients),
+        cpu_usage_ratio=performance.cpu_usage,
+        memory_usage_ratio=performance.mem_usage,
+        down_kbps=_total(c.down_speed for c in clients),
+        up_kbps=_total(c.up_speed for c in clients),
+        speedtest_down_kbps=_measured(speedtest.down_speed) if tested else None,
+        speedtest_up_kbps=_measured(speedtest.up_speed) if tested else None,
+        speedtest_timestamp=speedtest.last_speed_test_time if tested else None,
+        # 端末ごとの系列は MAC アドレスで見分けるので、MAC アドレスの無いものは合計にだけ含める。
+        clients=[
+            ClientTraffic(
+                mac=c.mac, name=c.name or "", down_kbps=c.down_speed, up_kbps=c.up_speed
+            )
+            for c in clients
+            if c.mac is not None
+        ],
+    )
+    return PlainTextResponse(render(status), media_type=CONTENT_TYPE)
+
+
+def _total(values: Iterable[int | None]) -> int | None:
+    """端末ごとの値の合計。値を返さなかった端末があれば、合計は分からないので None。"""
+    total = 0
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total
+
+
+def _measured(value: int | None) -> int | None:
+    """スピードテストの値。ルーターは測っていない値を負の数で返すので、None にする。"""
+    return value if value is not None and value >= 0 else None
+
+
+@router.get(
+    "/history",
+    tags=["status"],
+    responses={404: {"description": "PROMETHEUS_URL が未設定で、推移を読めない"}},
+)
+async def history(
+    prometheus: Prometheus,
+    *,
+    span: Annotated[
+        HistoryRange, Query(alias="range", description="今から遡る期間")
+    ] = HistoryRange.HOURS_24,
+) -> History:
+    """/api/metrics を scrape している Prometheus から、ネットワークの状態の推移を読む。"""
+    return await prometheus.run(prometheus.client.history, span)
 
 
 @router.get("/devices", tags=["devices"])

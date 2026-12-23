@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { type DashboardSummary, type DecoNode, getDashboard, getHealth } from "@/api/generated";
 import { Details } from "@/components/Details";
+import { HistoryPanel } from "@/components/HistoryPanel";
 import { LoadView } from "@/components/LoadView";
 import { Online } from "@/components/Online";
 import { RefreshStatus } from "@/components/RefreshStatus";
@@ -251,6 +252,8 @@ export function Dashboard() {
       </LoadView>
       {/* 回線の速さはダッシュボードと別の API で読む。ダッシュボードが読めないときも測れるよう、外に置く */}
       <SpeedTestCard />
+      {/* 推移は Deco ではなく記録先 (Prometheus) から読むので、ダッシュボードが読めないときも出す */}
+      <HistoryPanel />
     </div>
   );
 }
