@@ -9,8 +9,9 @@ from monitoring.exceptions import LokiError, LokiRejectedError
 from monitoring.logs import LogEntry
 from monitoring.models import LokiPush, LokiStream
 
-# 全ストリームに付けるラベル。Grafana はこのラベルを送り元のサービスとして扱う。
-_SERVICE_NAME = "deco"
+# 全ストリームに付ける、送り元のサービスのラベル。ほかのサービスのログ (Grafana Alloy などが送るもの) と同じ service の
+# ラベルにして、service で選ぶ画面にも出す。Loki は service から service_name も付ける (discover_service_name の既定)。
+_SERVICE = "deco"
 
 
 class LokiClient:
@@ -34,7 +35,7 @@ class LokiClient:
         body = LokiPush(
             streams=[
                 LokiStream(
-                    stream={"service_name": _SERVICE_NAME, "level": level},
+                    stream={"service": _SERVICE, "level": level},
                     values=values,
                 )
                 for level, values in streams.items()
