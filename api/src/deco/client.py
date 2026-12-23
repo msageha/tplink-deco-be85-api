@@ -297,6 +297,7 @@ class DecoClient:
             )
         )
         if expired:
+            self._cipher = None
             # 一度だけ再ログインして再送する。
             if not retry:
                 raise DecoError(
@@ -306,7 +307,6 @@ class DecoClient:
                     if isinstance(envelope, dict)
                     else None,
                 )
-            self._cipher = None
             return self._send(path, body=body, retry=False)
         if not isinstance(envelope, dict):
             raise DecoError(
