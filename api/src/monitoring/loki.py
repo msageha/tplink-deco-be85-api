@@ -9,9 +9,6 @@ from monitoring.exceptions import LokiError, LokiRejectedError
 from monitoring.logs import LogEntry
 from monitoring.models import LokiPush, LokiStream
 
-# 全ストリームに付けるラベル。Grafana はこのラベルを送り元のサービスとして扱う。
-_SERVICE_NAME = "deco"
-
 
 class LokiClient:
     """1 つの Loki に対する同期クライアント。接続を持ち回らないので並行に使える。"""
@@ -34,7 +31,10 @@ class LokiClient:
         body = LokiPush(
             streams=[
                 LokiStream(
-                    stream={"service_name": _SERVICE_NAME, "level": level},
+                    # Loki は既定で service から service_name を作るが、逆は作らない。service を送れば、どちらでも選べる。
+                    # level は error などに揃えず、syslog の重要度のまま送る。Deco は正常に動いていても err の行を書き続けるので、
+                    # 揃えると、level="error" で選ぶほかのサービスのエラーに混ざる。
+                    stream={"service": "deco", "level": level},
                     values=values,
                 )
                 for level, values in streams.items()
