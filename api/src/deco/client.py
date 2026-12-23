@@ -5,9 +5,10 @@ from base64 import b64decode
 from contextlib import suppress
 from hashlib import md5
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any, NamedTuple, cast, override
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from deco.crypto import SessionCipher, rsa_encrypt
 from deco.exceptions import DecoAuthError, DecoConnectionError, DecoError
@@ -124,6 +125,31 @@ def _decrypt_envelope(
     return _json_safe(cast("dict[str, Any]", decoded))
 
 
+class _PinnedCertAdapter(HTTPAdapter):
+    """接続先の TLS 証明書の SHA-256 fingerprint が cert_sha256 と一致しなければ接続しない adapter。"""
+
+    def __init__(self, cert_sha256: str) -> None:
+        self._cert_sha256 = cert_sha256
+        super().__init__()
+
+    @override
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["assert_fingerprint"] = self._cert_sha256
+        super().init_poolmanager(*args, **kwargs)
+
+
+class DecoTls(NamedTuple):
+    """Deco の HTTPS の相手の確かめ方。"""
+
+    # 証明書を CA で検証するか。Deco の証明書は自己署名なので、通常は検証できない。
+    verify: bool = False
+    # 証明書の SHA-256 fingerprint (16 進)。指定すると、違う証明書の相手には接続しない (パスワードを送らない)。
+    cert_sha256: str | None = None
+
+
+_UNVERIFIED_TLS = DecoTls()
+
+
 class DecoClient:
     """1 台の Deco に対するログインセッションを保持する同期クライアント。並行利用はできない。"""
 
@@ -133,7 +159,7 @@ class DecoClient:
         *,
         password: str,
         account: str = "admin",
-        verify_ssl: bool = False,
+        tls: DecoTls = _UNVERIFIED_TLS,
         timeout: int = 30,
     ) -> None:
         self.host = host.rstrip("/")
@@ -142,7 +168,7 @@ class DecoClient:
         self._cred_hash = md5(
             (account + password).encode(), usedforsecurity=False
         ).hexdigest()
-        self._verify_ssl = verify_ssl
+        self._tls = tls
         self._timeout = timeout
         self._cipher: SessionCipher | None = None
         self._stok = ""
@@ -163,15 +189,24 @@ class DecoClient:
         data: dict[str, str] | None = None,
     ) -> requests.Response:
         try:
-            return requests.post(
-                f"{self.host}/cgi-bin/luci/;stok={self._stok}/{path}",
-                params=params,
-                data=data,
-                headers={"Content-Type": "application/json"},
-                cookies={"sysauth": self._sysauth} if self._sysauth else None,
-                timeout=self._timeout,
-                verify=self._verify_ssl,
-            )
+            # requests.post と同じく要求ごとに Session を作り、接続を使い回さない。
+            with requests.Session() as session:
+                pinned = self._tls.cert_sha256 is not None
+                if pinned:
+                    session.mount("https://", _PinnedCertAdapter(self._tls.cert_sha256))
+                    # 固定した証明書は Deco に直接つなぐ接続でだけ確かめられるので、環境変数の proxy を使わない。
+                    session.trust_env = False
+                return session.post(
+                    f"{self.host}/cgi-bin/luci/;stok={self._stok}/{path}",
+                    params=params,
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    cookies={"sysauth": self._sysauth} if self._sysauth else None,
+                    timeout=self._timeout,
+                    verify=self._tls.verify,
+                    # redirect 先 (http など) では証明書を確かめられないので、固定したときは追わない。
+                    allow_redirects=not pinned,
+                )
         # 例外の文字列には stok を含む URL が入るので、メッセージには型名だけを載せる。
         except (requests.ConnectionError, requests.Timeout) as err:
             raise DecoConnectionError(

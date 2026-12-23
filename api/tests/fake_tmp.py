@@ -56,7 +56,7 @@ _MAX_TSCP_PAYLOAD = 0x10010
 
 
 @cache
-def _tls_cert() -> tuple[str, str]:
+def tls_cert() -> tuple[str, str]:
     """自己署名の TLS 証明書と秘密鍵を一度だけ作り、ファイルの PATH を返す。"""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = dt.datetime.now(dt.UTC)
@@ -360,7 +360,7 @@ class FakeTmp:
         self._auth_attempts = 0
         self._sockets: list[ssl.SSLSocket] = []
         self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self._tls.load_cert_chain(*_tls_cert())
+        self._tls.load_cert_chain(*tls_cert())
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port: int = self._listener.getsockname()[1]
         self._stopped = threading.Event()

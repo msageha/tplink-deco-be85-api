@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import signal
+import ssl
 import subprocess
 import sys
 import threading
@@ -35,7 +36,7 @@ from Crypto.PublicKey import RSA
 from Crypto.Util.number import getPrime
 from Crypto.Util.Padding import pad, unpad
 
-from tests.fake_tmp import ROUTER_EMAIL, FakeTmp
+from tests.fake_tmp import ROUTER_EMAIL, FakeTmp, tls_cert
 
 ROUTER_PASSWORD = "router-admin-password"
 _ACCOUNT = "admin"
@@ -134,7 +135,7 @@ class FakeDeco:
     stok・sysauth cookie・署名のどれかが合わないリクエストには `rejection` を返す。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, tls: bool = False) -> None:
         self._lock = threading.Lock()
         self._password_key = RSA.generate(1024)  # noqa: S505 - fake のルーターだけが使う鍵
         self._sign_key = _sign_key()
@@ -151,12 +152,21 @@ class FakeDeco:
         self._arrivals: list[str] = []
         self._session_keys: list[tuple[bytes, bytes]] = []
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler_class())
-        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        scheme = "http"
+        if tls:
+            # 実機と同じく、自己署名の証明書の HTTPS で待ち受ける。
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(*tls_cert())
+            self._server.socket = context.wrap_socket(
+                self._server.socket, server_side=True
+            )
+            scheme = "https"
+        self.url = f"{scheme}://127.0.0.1:{self._server.server_port}"
 
     @classmethod
     @contextmanager
-    def serve(cls) -> Generator[FakeDeco]:
-        deco = cls()
+    def serve(cls, *, tls: bool = False) -> Generator[FakeDeco]:
+        deco = cls(tls=tls)
         thread = threading.Thread(target=deco._server.serve_forever, daemon=True)
         thread.start()
         try:

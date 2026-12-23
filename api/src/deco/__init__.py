@@ -7,7 +7,7 @@ from deco.catalog import (
     LuciOperation,
     TmpOperation,
 )
-from deco.client import DecoClient
+from deco.client import DecoClient, DecoTls
 from deco.exceptions import (
     DecoAuthError,
     DecoConnectionError,
@@ -24,6 +24,7 @@ __all__ = [
     "DecoConnectionError",
     "DecoError",
     "DecoRequestTooLargeError",
+    "DecoTls",
     "Effect",
     "LuciOperation",
     "TmpClient",

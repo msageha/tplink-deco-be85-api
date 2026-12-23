@@ -60,14 +60,28 @@ mise exec -- fnox -c ./fnox.local.toml set PASSWORD --provider age
 mise exec -- fnox -c ./fnox.local.toml set TPLINK_EMAIL --provider age
 ```
 
-接続先の Deco の URL (`DECO_HOST`) は `mise.toml` の `[env]` で設定します。TMP の認証は SPAKE2+ (PAKE) で、
-正しいパスワードの verifier を持たない接続先はセッションを確立できず、パスワードも渡らないので、接続先の鍵の
-登録は要りません。ほかの設定値にはアプリ側に既定値があり、変えるときだけ環境変数で渡します。
+接続先の Deco の URL (`DECO_HOST`) と、その HTTPS の証明書の fingerprint (`DECO_CERT_SHA256`) は `mise.toml` の `[env]` で設定します。
+Web API (luci) のログインは、Deco が配る公開鍵でパスワードを暗号化するだけで、相手が本物の Deco かは確かめません。
+Deco の証明書は自己署名なので、`DECO_HOST` を https にしても CA では確かめられず、ルーターとの間に入った相手に
+パスワードを渡しうります。そこで、実機の証明書の SHA-256 fingerprint を `DECO_CERT_SHA256` に設定し、違う証明書の相手には
+接続しないようにします (Deco を初期化したりファームウェアを更新したりして証明書が変わったら、設定し直します)。
+fingerprint は次のように読み、出力の `sha256 Fingerprint=` より後ろを設定します。読むときに間に入られていると偽の証明書を
+固定してしまうので、Deco に直接つながる信頼できる端末 (有線や、Deco 自身の Wi-Fi につないだ端末) で読みます。
+
+```bash
+openssl s_client -connect 172.16.1.1:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+Deco アプリと同じ経路 (TMP) の認証は SPAKE2+ (PAKE) で、正しいパスワードの verifier を持たない接続先はセッションを
+確立できず、パスワードも渡らないので、接続先の鍵の登録は要りません。ほかの設定値にはアプリ側に既定値があり、
+変えるときだけ環境変数で渡します。
 
 | 変数                    | 既定値  | 説明                                                                                           |
 | ----------------------- | ------- | ---------------------------------------------------------------------------------------------- |
 | `ACCOUNT`               | `admin` | 署名 hash に使うローカル管理アカウント名                                                       |
-| `VERIFY_SSL`            | `false` | HTTPS 時に証明書を検証するか                                                                   |
+| `DECO_CERT_SHA256`      | なし    | Deco の HTTPS の証明書の SHA-256 fingerprint (`:` 区切りも可)。`DECO_HOST` が https のときだけ |
+| `VERIFY_SSL`            | `false` | HTTPS 時に証明書を CA で検証するか (Deco の自己署名の証明書は検証できない)                     |
+| `ALLOWED_HOSTS`         | なし    | localhost・127.0.0.1 のほかに受け付ける `Host` のホスト名 (`,` 区切り、port を除く)            |
 | `TIMEOUT`               | `30`    | ルーター・Prometheus・Loki への通信のタイムアウト (秒)                                         |
 | `TMP_PORT`              | `30001` | Deco の TMP (TPAP) の TLS の port                                                              |
 | `PROMETHEUS_URL`        | なし    | 推移を読む Prometheus の URL (例: `http://prometheus:9090`)。「[推移](#推移)」を参照           |
@@ -145,6 +159,9 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
   中を調べるときは `docker run --rm --entrypoint python deco-be85-api:latest -c '<code>'` で起動します。
 - `PASSWORD`・`TPLINK_EMAIL`・`DECO_HOST` はイメージに含めず、実行時に環境変数で渡します。mise を
   使わずに起動する場合 (docker compose 等) は、この 3 つを直接渡せば fnox は要りません。
+- ほかの機器やコンテナから使うときは、そこから呼ぶときのホスト名 (reverse proxy の公開名・コンテナ名・ホストの IP
+  アドレス等) を `ALLOWED_HOSTS` に設定します。設定していない名前の `Host` の要求は 400 で断ります。
+- Deco には `DECO_HOST` を https の URL にし、`DECO_CERT_SHA256` を渡してつなぎます (「セットアップ」)。
 
 ## 記録
 
@@ -458,7 +475,8 @@ curl -X POST http://127.0.0.1:8000/api/reboot \
 ## 注意
 
 - ローカルネットワーク内 (同一サブネット) からの利用を想定しています。
-- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします。これで別のサイトのページから操作されるのを防ぎますが、GET による読み取りと、DNS rebinding (攻撃者のドメインをこのサーバーの IP アドレスに向け、`Origin` と `Host` を一致させる攻撃) は防げません。信頼できないページを開くブラウザから届くネットワークには置かないでください。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送してください (nginx なら `proxy_set_header Host $http_host;`)。
+- 状態を変えるリクエストは、ブラウザが付ける `Origin` が `Host` と違うと 403 にします。これで別のサイトのページから操作されるのを防ぎます。
+- `Host` が localhost・127.0.0.1・`ALLOWED_HOSTS` の名前でないリクエストは 400 にします。DNS rebinding (攻撃者のドメインをこのサーバーの IP アドレスに向け、別のサイトのページから同じ origin として読み書きする攻撃) では `Host` が攻撃者のドメインになるので、これで防ぎます。リバースプロキシを置くときは、`Host` をブラウザが送ったまま転送し (nginx なら `proxy_set_header Host $http_host;`)、その名前を `ALLOWED_HOSTS` に入れてください。
 - Deco のファームウェアによってレスポンスのフィールドが異なる場合があります。
   `/docs` の生 JSON も確認してください。
 

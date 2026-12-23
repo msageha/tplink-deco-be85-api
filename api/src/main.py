@@ -6,6 +6,7 @@ from datetime import timedelta
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
@@ -23,6 +24,7 @@ from deco import (
     DecoConnectionError,
     DecoError,
     DecoRequestTooLargeError,
+    DecoTls,
     TmpClient,
     TmpCredentials,
 )
@@ -42,7 +44,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             settings.deco_host,
             password=settings.password,
             account=settings.account,
-            verify_ssl=settings.verify_ssl,
+            tls=DecoTls(
+                verify=settings.verify_ssl, cert_sha256=settings.deco_cert_sha256
+            ),
             timeout=settings.timeout,
         )
     )
@@ -142,6 +146,18 @@ async def no_store_api_responses(  # noqa: PLR0917 - Starlette が位置引数�
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# 認証が無いので、攻撃者のドメインの名前を LAN のこのサーバーの IP に向ける DNS rebinding で、別のサイトのページから
+# 同じ origin として読み書きされうる。そうした要求は Host が攻撃者のドメインになるので、知っている名前の Host だけを受ける。
+# Origin と Host の照合 (reject_cross_origin_writes) は、両方が攻撃者のドメインになるこの経路を止められない。
+# Starlette は後に登録した middleware を外側で動かすので、Origin の照合より後 (外側) に登録し、知らない名前の要求を先に断る。
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1", *settings.allowed_hosts],
+    # 既定では www. の付く名前だけを許すと、付かない名前の要求を redirect で受ける。知らない名前は一律に断る。
+    www_redirect=False,
+)
 
 
 @app.middleware("http")

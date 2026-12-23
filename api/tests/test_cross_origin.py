@@ -26,6 +26,8 @@ _hosts = st.one_of(
     st.ip_addresses(v=4).map(str),
     st.ip_addresses(v=6).map(lambda address: f"[{address}]"),
 )
+# Host の照合 (tests/test_trusted_host.py) を通る名前。ほかの名前の Host は、Origin を見る前に 400 で断る。
+_accepted_hosts = st.sampled_from(["localhost", "127.0.0.1"])
 _ports = st.none() | st.integers(min_value=1, max_value=65535)
 _schemes = st.sampled_from(["http", "https"])
 
@@ -37,7 +39,7 @@ def _authority(host: str, *, port: int | None) -> str:
 @st.composite
 def _cross_origin(draw: st.DrawFn) -> tuple[str, str]:
     """(Host, Origin) のうち、Origin の host[:port] が Host と違う組。"""
-    host, port = draw(_hosts), draw(_ports)
+    host, port = draw(_accepted_hosts), draw(_ports)
     other_ports = st.integers(min_value=1, max_value=65535).filter(lambda p: p != port)
     if port is not None:
         other_ports |= st.none()
@@ -61,11 +63,11 @@ def _cross_origin(draw: st.DrawFn) -> tuple[str, str]:
     request=st.sampled_from(_STATE_CHANGING_REQUESTS),
 )
 @example(
-    host_and_origin=("deco.example:8000", "http://deco.example:8001"),
+    host_and_origin=("localhost:8000", "http://localhost:8001"),
     request=_STATE_CHANGING_REQUESTS[0],
 )
 @example(
-    host_and_origin=("deco.example", "https://attacker.example"),
+    host_and_origin=("localhost", "https://attacker.example"),
     request=_STATE_CHANGING_REQUESTS[2],
 )
 def test_state_changing_request_from_other_origin_is_rejected_without_contacting_router(
@@ -86,7 +88,7 @@ def test_state_changing_request_from_other_origin_is_rejected_without_contacting
     assert stack.app.auth_attempts == 0
 
 
-@given(host=_hosts, port=_ports, scheme=_schemes)
+@given(host=_accepted_hosts, port=_ports, scheme=_schemes)
 def test_state_changing_request_from_same_origin_reaches_router(
     *, stack: Stack, host: str, port: int | None, scheme: str
 ) -> None:

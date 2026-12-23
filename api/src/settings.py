@@ -1,5 +1,8 @@
-from pydantic import Field, HttpUrl
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Annotated, Self
+from urllib.parse import urlsplit
+
+from pydantic import Field, HttpUrl, StringConstraints, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -20,6 +23,31 @@ class Settings(BaseSettings):
         default="admin", description="署名 hash に使うローカル管理アカウント名"
     )
     verify_ssl: bool = Field(default=False, description="HTTPS 時に証明書を検証するか")
+    deco_cert_sha256: (
+        Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None
+    ) = Field(
+        default=None,
+        description=(
+            "Deco の HTTPS の証明書の SHA-256 fingerprint (16 進。`:` 区切りも可)。設定すると、違う証明書の相手には"
+            "接続しない。DECO_HOST が https のときだけ設定できる"
+        ),
+    )
+    # Host から port を除いた名前で照合するので、port・scheme などを含む値は照合できず、設定の誤りとして断る。
+    allowed_hosts: Annotated[
+        list[
+            Annotated[
+                str, StringConstraints(pattern=r"^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$")
+            ]
+        ],
+        NoDecode,
+    ] = Field(
+        default=[],
+        description=(
+            "localhost・127.0.0.1 のほかに受け付ける Host のホスト名か IP アドレス (`,` 区切り、port を除く。"
+            "IPv6 は `[::1]` のように角括弧で囲む)。"
+            "reverse proxy の公開名や、ほかのコンテナから呼ぶときのコンテナ名を書く"
+        ),
+    )
     timeout: int = Field(
         default=30,
         description="ルーター・Prometheus・Loki への HTTP・TMP のタイムアウト (秒)",
@@ -61,6 +89,32 @@ class Settings(BaseSettings):
             "測るたびに回線の帯域を使う。未設定なら定期には測らない"
         ),
     )
+
+    @field_validator("deco_cert_sha256", mode="before")
+    @classmethod
+    def _normalize_fingerprint(cls, value: object) -> object:
+        # openssl x509 -fingerprint が出す `AB:CD:...` の形も受け付ける。
+        # compose の `${DECO_CERT_SHA256:-}` などが渡す空の値は、未設定として扱う。
+        if not isinstance(value, str) or value == "":
+            return value or None
+        return value.replace(":", "").lower()
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _split_hosts(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [host.strip().lower() for host in value.split(",") if host.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def _fingerprint_needs_https(self) -> Self:
+        # http では証明書が無く、固定したつもりで平文のままパスワードを送るので、設定の誤りとして止める。
+        if (
+            self.deco_cert_sha256 is not None
+            and urlsplit(self.deco_host).scheme.lower() != "https"
+        ):
+            raise ValueError("DECO_CERT_SHA256 requires an https DECO_HOST")
+        return self
 
 
 # 必須の password・deco_host・tplink_email は環境変数から読む。
