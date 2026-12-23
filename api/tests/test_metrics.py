@@ -195,7 +195,6 @@ def test_metrics_report_router_state(  # noqa: PLR0913 - Hypothesis が引数ご
     samples = _samples(response.text)
     online = [c for c in clients if c["online"] is True]
     expected: dict[str, float] = {
-        "deco_internet_online": 1 if "online" in {ipv4, ipv6} else 0,
         "deco_online_nodes": sum(1 for n in nodes if n["group_status"] == "connected"),
         "deco_online_clients": len(online),
     }
@@ -206,10 +205,13 @@ def test_metrics_report_router_state(  # noqa: PLR0913 - Hypothesis が引数ご
     ]:
         if all(c[field] is not None for c in online):
             expected[metric] = sum(c[field] for c in online)
-    if cpu is not None:
-        expected["deco_cpu_usage_ratio"] = cpu
-    if memory is not None:
-        expected["deco_memory_usage_ratio"] = memory
+    internet = None if ipv4 is ipv6 is None else float("online" in {ipv4, ipv6})
+    optional = {
+        "deco_internet_online": internet,
+        "deco_cpu_usage_ratio": cpu,
+        "deco_memory_usage_ratio": memory,
+    }
+    expected |= {name: value for name, value in optional.items() if value is not None}
     if ever_tested is True:
         if speedtest_down is not None and speedtest_down >= 0:
             expected["deco_speedtest_down_kbps"] = speedtest_down

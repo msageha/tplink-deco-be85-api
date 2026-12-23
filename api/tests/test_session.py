@@ -126,13 +126,36 @@ def test_request_rejected_again_after_relogin_is_502(stack: Stack) -> None:
     assert stack.router.arrivals.count(_WAN) == 2
 
 
-def test_wrong_password_is_401(stack: Stack) -> None:
-    stack.reset_logged_out()
-    stack.router.password = "changed-on-the-router"
+def test_wrong_password_is_401_and_not_retried_until_explicit_login(
+    tmp_path: Path,
+) -> None:
+    """
+    パスワードを拒否されたら 401 を返し、`POST /api/login` で明示的に試すまで、以後の要求ではログインを送らない。
 
-    assert stack.api.post("/api/login").status_code == 401
-    assert stack.api.get("/api/network/wan").status_code == 401
-    assert stack.api.get("/api/health").json()["logged_in"] is False
+    誤ったパスワードでの再試行はルーターの失敗回数の上限を消費するため。拒否はサーバーのプロセスが
+    覚えるので、共有の API サーバーとは別に起動する。
+    """
+    with (
+        FakeDeco.serve() as router,
+        FakeTmp.serve(password=ROUTER_PASSWORD) as app,
+        run_api(
+            deco_host=router.url, tmp=app, log_path=tmp_path / "uvicorn.log"
+        ) as api,
+    ):
+        router.respond_result(_WAN, result={"wan": {}})
+        router.password = "changed-on-the-router"
+
+        assert api.get("/api/network/wan").status_code == 401
+        assert api.get("/api/network/wan").status_code == 401
+        assert router.arrivals.count("login?form=login") == 1
+        assert api.get("/api/health").json()["logged_in"] is False
+
+        assert api.post("/api/login").status_code == 401
+        assert router.arrivals.count("login?form=login") == 2
+
+        router.password = ROUTER_PASSWORD
+        assert api.post("/api/login").status_code == 200
+        assert api.get("/api/network/wan").status_code == 200
 
 
 def test_login_without_session_cookie_is_401(stack: Stack) -> None:

@@ -30,7 +30,7 @@ api/
     api/             FastAPI 層
       routes.py        エンドポイント定義 (一覧の操作ごとの endpoint を含む)
       models.py        request / response モデル
-      service.py       クライアントを lock + worker thread で直列実行する DecoService
+      service.py       クライアントを lock + worker thread で直列実行する ClientService
       background.py    要求とは別に繰り返す処理 (ログの Loki への送信・スピードテストの定期実行)
       web.py           web UI の静的ファイルの配信 (キャッシュのヘッダ)
       static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)

@@ -460,20 +460,21 @@ def test_shipping_continues_after_router_reports_an_impossible_page_count(
         assert _lines_of(stack.loki) == [*lines, added]
 
 
-def test_failed_logins_are_retried_less_often(tmp_path: Path) -> None:
-    """Deco へのログインに失敗すると、失敗の回数の上限を使い切らないよう、次に試すまでの間隔を延ばす。"""
+def test_rejected_password_is_not_retried_every_interval(tmp_path: Path) -> None:
+    """Deco がパスワードを拒否したら、失敗の回数の上限を使い切らないよう、次の回からはログインを試さない。"""
     with _shipping(tmp_path, lines=[_line(_START)]) as stack:
         _wait_until(lambda: len(stack.loki.lines) == 1)
+        attempts = stack.router.arrivals.count("login?form=login")
         stack.router.password = "changed-on-the-router"
         stack.router.expire_session()
+        # 拒否された回と、その後の 2 回以上。
         _wait_until(
-            lambda: "Failed to log in" in stack.log_path.read_text(encoding="utf-8")
+            lambda: (
+                stack.log_path.read_text(encoding="utf-8").count("Failed to ship") >= 3
+            )
         )
-        attempts = stack.router.arrivals.count("login?form=login")
-        # LOG_SHIPPING_INTERVAL (1 秒) のままなら 3 回ほど試す間に、間隔を 2 秒・4 秒と延ばして 1 回までにする。
-        time.sleep(3.5)
 
-        assert stack.router.arrivals.count("login?form=login") - attempts <= 1
+        assert stack.router.arrivals.count("login?form=login") - attempts == 1
 
 
 def test_logs_are_not_shipped_without_loki_url(tmp_path: Path) -> None:

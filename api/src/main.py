@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import ValidationError
 
 from api import (
-    DecoService,
+    ClientService,
     WebFiles,
     router,
     run_speedtests,
@@ -37,7 +37,7 @@ from settings import settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    service = DecoService(
+    service = ClientService(
         DecoClient(
             settings.deco_host,
             password=settings.password,
@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             timeout=settings.timeout,
         )
     )
-    tmp = DecoService(
+    tmp = ClientService(
         TmpClient(
             settings.deco_host,
             credentials=TmpCredentials(
@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.prometheus = (
         None
         if settings.prometheus_url is None
-        else DecoService(
+        else ClientService(
             PrometheusClient(str(settings.prometheus_url), timeout=settings.timeout)
         )
     )

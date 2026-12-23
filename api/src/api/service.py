@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Callable
 
 
-class DecoService[C]:
+class ClientService[C]:
     """
     同期のクライアント (DecoClient・TmpClient・PrometheusClient) を event loop から使うためのラッパー。
 

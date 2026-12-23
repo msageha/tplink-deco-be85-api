@@ -27,7 +27,7 @@ from api.models import (
     WirelessPower,
     WlanBandToggle,
 )
-from api.service import DecoService
+from api.service import ClientService
 from deco import (
     LUCI_OPERATIONS,
     TMP_OPERATIONS,
@@ -51,20 +51,20 @@ from monitoring import (
 router = APIRouter(prefix="/api")
 
 
-def _get_service(request: Request) -> DecoService[DecoClient]:
-    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
-    return cast("DecoService[DecoClient]", request.app.state.deco)
+def _get_service(request: Request) -> ClientService[DecoClient]:
+    # app.state は型を持たない入れ物で、main.py の lifespan が ClientService を入れる。
+    return cast("ClientService[DecoClient]", request.app.state.deco)
 
 
-def _get_tmp_service(request: Request) -> DecoService[TmpClient]:
-    # app.state は型を持たない入れ物で、main.py の lifespan が DecoService を入れる。
-    return cast("DecoService[TmpClient]", request.app.state.tmp)
+def _get_tmp_service(request: Request) -> ClientService[TmpClient]:
+    # app.state は型を持たない入れ物で、main.py の lifespan が ClientService を入れる。
+    return cast("ClientService[TmpClient]", request.app.state.tmp)
 
 
-def _get_prometheus(request: Request) -> DecoService[PrometheusClient]:
-    # main.py の lifespan が、PROMETHEUS_URL があれば DecoService を、無ければ None を入れる。
+def _get_prometheus(request: Request) -> ClientService[PrometheusClient]:
+    # main.py の lifespan が、PROMETHEUS_URL があれば ClientService を、無ければ None を入れる。
     prometheus = cast(
-        "DecoService[PrometheusClient] | None", request.app.state.prometheus
+        "ClientService[PrometheusClient] | None", request.app.state.prometheus
     )
     if prometheus is None:
         raise HTTPException(
@@ -73,9 +73,9 @@ def _get_prometheus(request: Request) -> DecoService[PrometheusClient]:
     return prometheus
 
 
-type Service = Annotated[DecoService[DecoClient], Depends(_get_service)]
-type TmpService = Annotated[DecoService[TmpClient], Depends(_get_tmp_service)]
-type Prometheus = Annotated[DecoService[PrometheusClient], Depends(_get_prometheus)]
+type Service = Annotated[ClientService[DecoClient], Depends(_get_service)]
+type TmpService = Annotated[ClientService[TmpClient], Depends(_get_tmp_service)]
+type Prometheus = Annotated[ClientService[PrometheusClient], Depends(_get_prometheus)]
 
 
 def _object(value: Any) -> dict[str, Any]:
@@ -92,12 +92,19 @@ def _object(value: Any) -> dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-def _internet_online(internet: dict[str, Any]) -> bool:
-    """`admin/network?form=internet` の応答で、IPv4 か IPv6 のどちらかがインターネットにつながっているか。"""
-    return any(
-        _object(internet.get(version)).get("inet_status") == "online"
+def _internet_online(internet: dict[str, Any]) -> bool | None:
+    """
+    `admin/network?form=internet` の応答で、IPv4 か IPv6 のどちらかがインターネットにつながっているか。
+
+    ルーターがどちらの状態も返さなければ None。
+    """
+    statuses = [
+        _object(internet.get(version)).get("inet_status")
         for version in ("ipv4", "ipv6")
-    )
+    ]
+    if all(status is None for status in statuses):
+        return None
+    return "online" in statuses
 
 
 @router.get("/health", tags=["system"])
@@ -138,7 +145,7 @@ async def dashboard(service: Service) -> DashboardSummary:
     wan_ip = _object(wan.get("ip_info")).get("ip")
     internet = await service.run(service.client.get_internet)
     return DashboardSummary(
-        internet_online=_internet_online(internet),
+        internet_online=_internet_online(internet) is True,
         connection_type=wan.get("dial_type"),
         wan_ipv4=wan_ip,
         cpu_usage=performance.get("cpu_usage"),

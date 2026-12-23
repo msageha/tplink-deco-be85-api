@@ -2,11 +2,11 @@
 
 from api.background import run_speedtests, ship_logs
 from api.routes import router
-from api.service import DecoService
+from api.service import ClientService
 from api.web import WebFiles
 
 __all__ = [
-    "DecoService",
+    "ClientService",
     "WebFiles",
     "router",
     "run_speedtests",

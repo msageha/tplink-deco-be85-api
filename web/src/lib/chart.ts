@@ -65,7 +65,7 @@ export function ticksOf([lo, hi]: readonly [number, number], step: number): numb
 }
 
 /**
- * 値の最小から最大までを、count 前後のきりのよい目盛りで挟んだ範囲と目盛り。値が無ければ null。
+ * 0 以上の値の最小から最大までを、count 前後のきりのよい目盛りで挟んだ範囲と目盛り。値が無ければ null。
  * 目盛りの間隔は minStep (台数なら 1) より細かくしない。
  */
 export function valueAxisOf(
@@ -78,9 +78,8 @@ export function valueAxisOf(
   let min = Math.min(...values);
   let max = Math.max(...values);
   if (max - min < MIN_VALUE_SPAN) {
-    const middle = (min + max) / 2;
-    min = middle - MIN_VALUE_SPAN / 2;
-    max = middle + MIN_VALUE_SPAN / 2;
+    min = Math.max(0, (min + max - MIN_VALUE_SPAN) / 2);
+    max = min + MIN_VALUE_SPAN;
   }
   const raw = (max - min) / count;
   const magnitude = DECADE ** Math.floor(Math.log10(raw));

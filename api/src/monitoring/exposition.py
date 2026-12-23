@@ -23,7 +23,7 @@ class NetworkStatus(NamedTuple):
     値が無いものは None で、そのメトリクスは sample を出さない。名前は Gauge.field と History のフィールドで共通。
     """
 
-    internet_online: bool
+    internet_online: bool | None
     online_nodes: int
     online_clients: int
     cpu_usage_ratio: float | None

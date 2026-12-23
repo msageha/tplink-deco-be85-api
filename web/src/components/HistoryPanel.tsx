@@ -31,6 +31,8 @@ function scaled(points: readonly HistoryPoint[], factor: number): HistoryPoint[]
 
 const formatMbps = (value: number) => `${value.toFixed(1)} Mbps`;
 const formatPercent = (value: number) => `${Math.round(value)}%`;
+// 途切れが短くても 100% と出さないよう、四捨五入せずに切り捨てる。
+const formatUptime = (value: number) => `${Math.floor(value * 10) / 10}%`;
 const formatCount = (value: number) => `${Number(value.toFixed(1))} 台`;
 
 const TRAFFIC: readonly Measure[] = [
@@ -52,7 +54,7 @@ const SPEEDTEST: readonly Measure[] = [
 const INTERNET: Measure = {
   label: "インターネット",
   points: (h) => scaled(h.internet_online, PERCENT),
-  format: formatPercent,
+  format: formatUptime,
 };
 const CLIENTS: Measure = {
   label: "機器",
@@ -215,7 +217,7 @@ function Charts({ history }: { history: History }) {
 
 /**
  * ネットワークの状態の推移。API が推移を出せない (記録先が設定されていない) ときと、
- * 出せるかが最初の応答で分かるまでは何も出さない (出せない環境で、欄が一瞬出て消えないように)。
+ * 出せるかが応答で分かるまでは何も出さない (出せない環境で、欄が一瞬出て消えないように)。
  */
 export function HistoryPanel() {
   const [range, setRange] = useState<HistoryRange>("24h");

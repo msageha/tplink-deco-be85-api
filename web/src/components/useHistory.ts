@@ -8,7 +8,9 @@ import { AUTO_REFRESH_INTERVAL_MS } from "@/lib/useLoad";
 /** API に推移の記録先 (Prometheus) が設定されていないときの応答。 */
 const HTTP_NOT_FOUND = 404;
 
-type Outcome = { history: History } | { unavailable: true } | { problem: Problem };
+/** answered は、記録先を設定した API が、記録先の失敗を応答したか。 */
+type Outcome =
+  { history: History } | { unavailable: true } | { problem: Problem; answered: boolean };
 
 async function readHistory(range: HistoryRange, signal: AbortSignal): Promise<Outcome> {
   try {
@@ -17,7 +19,7 @@ async function readHistory(range: HistoryRange, signal: AbortSignal): Promise<Ou
     if (cause instanceof ApiError && cause.status === HTTP_NOT_FOUND) {
       return { unavailable: true };
     }
-    return { problem: describeHistoryProblem(cause) };
+    return { problem: describeHistoryProblem(cause), answered: cause instanceof ApiError };
   }
 }
 
@@ -29,7 +31,7 @@ export interface HistoryState {
   /** 今の range の直近の読み取りの失敗。成功すると消える。 */
   problem: Problem | null;
   loading: boolean;
-  /** API が推移を出せる (記録先が設定されている) か。最初の応答までは null。 */
+  /** API が推移を出せる (記録先が設定されている) か。応答で分かるまでは null。 */
   available: boolean | null;
 }
 
@@ -54,12 +56,17 @@ export function useHistory(range: HistoryRange): HistoryState {
       }
       current = null;
       setLoading(false);
-      // 推移を出せないと応答した後に、サーバーに記録先が設定されることがあるので、応答ごとに決め直す。
-      setAvailable(!("unavailable" in outcome));
       if ("history" in outcome) {
+        setAvailable(true);
         setLoaded({ range, history: outcome.history });
         setFailed(null);
-      } else if ("problem" in outcome) {
+      } else if ("unavailable" in outcome) {
+        setAvailable(false);
+      } else {
+        // サーバーと通信できなかった失敗では、記録先が設定されているか分からないので、前の判断を保つ。
+        if (outcome.answered) {
+          setAvailable(true);
+        }
         setFailed({ range, problem: outcome.problem });
       }
     };

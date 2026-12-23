@@ -56,6 +56,7 @@ class LokiClient:
         # 401・404・429 などは設定や一時的な状態の失敗なので、送り直せば届きうる。
         if resp.status_code == HTTPStatus.BAD_REQUEST:
             raise LokiRejectedError("Loki rejected some log lines (HTTP 400)")
-        # 2xx でも 204 (と 200) 以外は記録していない (取り込みを止めている間の 260 など)。
-        if resp.status_code not in {HTTPStatus.OK, HTTPStatus.NO_CONTENT}:
+        # 記録したときの応答は 204 だけ。取り込みを止めている間は、設定 (block_ingestion_status_code) により 260 や
+        # 200 を返す。
+        if resp.status_code != HTTPStatus.NO_CONTENT:
             raise LokiError(f"HTTP {resp.status_code} from Loki")
