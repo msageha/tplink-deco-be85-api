@@ -124,6 +124,7 @@ def test_request_rejected_again_after_relogin_is_502(stack: Stack) -> None:
     assert response.status_code == 502
     assert stack.router.logins == 2
     assert stack.router.arrivals.count(_WAN) == 2
+    assert stack.api.get("/api/health").json()["logged_in"] is False
 
 
 def test_wrong_password_is_401_and_not_retried_until_explicit_login(

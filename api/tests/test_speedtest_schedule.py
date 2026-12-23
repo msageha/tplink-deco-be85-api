@@ -10,27 +10,61 @@ _SPEEDTEST = "admin/device?form=speedtest"
 _START = RouterCall(_SPEEDTEST, "write", None)
 
 
-def test_speed_tests_start_every_interval_but_not_at_startup(tmp_path: Path) -> None:
+def _started(router: FakeDeco) -> int:
+    return router.calls.count(_START)
+
+
+def _wait_for_starts(router: FakeDeco, *, count: int) -> None:
+    deadline = time.monotonic() + 15
+    while _started(router) < count and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _started(router) >= count
+
+
+def test_speed_tests_start_every_interval(tmp_path: Path) -> None:
     with (
         FakeDeco.serve() as router,
         FakeTmp.serve(password=ROUTER_PASSWORD) as app,
     ):
+        router.respond_result(_SPEEDTEST, result={"ever_tested": False})
         router.respond_result(_SPEEDTEST, result={}, operation="write")
         with run_api(
             deco_host=router.url,
             tmp=app,
             log_path=tmp_path / "uvicorn.log",
             env={"SPEEDTEST_INTERVAL": "1"},
-        ) as api:
-            assert api.get("/api/health").status_code == 200
-            started = time.monotonic()
-            starts_at_startup = router.calls.count(_START)
-            deadline = started + 15
-            while router.calls.count(_START) < 2 and time.monotonic() < deadline:
-                time.sleep(0.05)
+        ):
+            _wait_for_starts(router, count=2)
 
-    assert starts_at_startup == 0
-    assert router.calls.count(_START) >= 2
+
+def test_speed_test_starts_when_interval_has_passed_since_last_test(
+    tmp_path: Path,
+) -> None:
+    """サーバーを起動してからではなく、Deco が最後に測った時刻から SPEEDTEST_INTERVAL が経ったときに測る。"""
+    interval = 3600
+    with (
+        FakeDeco.serve() as router,
+        FakeTmp.serve(password=ROUTER_PASSWORD) as app,
+    ):
+        due = int(time.time()) + 5
+        router.respond_result(
+            _SPEEDTEST,
+            result={"ever_tested": True, "last_speed_test_time": due - interval},
+        )
+        router.respond_result(_SPEEDTEST, result={}, operation="write")
+        with run_api(
+            deco_host=router.url,
+            tmp=app,
+            log_path=tmp_path / "uvicorn.log",
+            env={"SPEEDTEST_INTERVAL": str(interval)},
+        ):
+            while time.time() < due - 0.5:
+                assert _started(router) == 0
+                time.sleep(0.05)
+            _wait_for_starts(router, count=1)
+            time.sleep(1.5)
+
+            assert _started(router) == 1
 
 
 def test_speed_tests_are_not_started_without_interval(tmp_path: Path) -> None:
