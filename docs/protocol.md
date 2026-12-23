@@ -14,6 +14,11 @@ Deco の管理画面と同じログインフローを再現しています。
 > 実機 (BE85 / FW 1.2.2) の Web UI を解析して確認した挙動です。署名 hash には
 > ローカル管理アカウント名 `admin` を使い、TP-Link ID (メール) は luci の Web API では使いません (TMP では使います)。
 
+この手順は、`keys` で受け取った公開鍵が本物の Deco のものかを確かめません。Deco は同じ luci を HTTPS (443) でも
+提供しますが、証明書は自己署名 (`CN=tplinkdeco.net`) で CA では確かめられません。そこで `DecoClient` は、証明書の SHA-256 fingerprint
+(`DECO_CERT_SHA256`) を渡されると、一致しない証明書の相手には要求を送りません。証明書の SAN には LAN の IP アドレスが入るので、
+ファームウェアに共通のものではなく、機器で作られたものです (BE85 で確認。鍵が機器ごとに違うかは未確認)。
+
 ```mermaid
 sequenceDiagram
     participant C as DecoClient

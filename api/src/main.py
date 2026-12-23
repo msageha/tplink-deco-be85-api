@@ -6,6 +6,7 @@ from datetime import timedelta
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
@@ -42,7 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             settings.deco_host,
             password=settings.password,
             account=settings.account,
-            verify_ssl=settings.verify_ssl,
+            verify_ssl=settings.deco_cert_sha256 or settings.verify_ssl,
             timeout=settings.timeout,
         )
     )
@@ -142,6 +143,16 @@ async def no_store_api_responses(  # noqa: PLR0917 - Starlette が位置引数�
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# 攻撃者のドメインをこのサーバーの IP に向ける DNS rebinding では、別のサイトのページが同じ origin として読み書きできる。
+# Origin と Host がどちらも攻撃者のドメインになり、reject_cross_origin_writes では止まらないので、知っている名前の Host だけを受ける。
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1", *settings.allowed_hosts],
+    # 既定では、www. の付く名前だけを許したとき、付かない名前の要求を断らずに redirect する。
+    www_redirect=False,
+)
 
 
 @app.middleware("http")

@@ -15,7 +15,7 @@ class DecoSessionError(DecoError):
 
 
 class DecoConnectionError(DecoError):
-    """ルーターへ到達できない (タイムアウト・接続拒否など)。"""
+    """ルーターへ到達できない (タイムアウト・接続拒否・証明書の不一致など)。"""
 
 
 class DecoRequestTooLargeError(DecoError):

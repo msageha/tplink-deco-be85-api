@@ -5,9 +5,10 @@ from base64 import b64decode
 from contextlib import suppress
 from hashlib import md5
 from http import HTTPStatus
-from typing import Any, cast
+from typing import Any, cast, override
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from deco.crypto import SessionCipher, rsa_encrypt
 from deco.exceptions import (
@@ -129,6 +130,19 @@ def _decrypt_envelope(
     return _json_safe(cast("dict[str, Any]", decoded))
 
 
+class _PinnedCertAdapter(HTTPAdapter):
+    """接続先の TLS 証明書の SHA-256 fingerprint が cert_sha256 と一致しなければ接続しない adapter。"""
+
+    def __init__(self, cert_sha256: str) -> None:
+        self._cert_sha256 = cert_sha256
+        super().__init__()
+
+    @override
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["assert_fingerprint"] = self._cert_sha256
+        super().init_poolmanager(*args, **kwargs)
+
+
 class DecoClient:
     """1 台の Deco に対するログインセッションを保持する同期クライアント。並行利用はできない。"""
 
@@ -138,9 +152,14 @@ class DecoClient:
         *,
         password: str,
         account: str = "admin",
-        verify_ssl: bool = False,
+        verify_ssl: bool | str = False,
         timeout: int = 30,
     ) -> None:
+        """
+        verify_ssl は https の host の証明書の確かめ方で、True なら CA で検証する。文字列なら SHA-256 fingerprint
+        (16 進。`:` 区切りも可) とみなし、一致する証明書の相手にだけ接続する。False なら相手を確かめない。
+        http の host には証明書が無いので、どの値でも相手を確かめない。
+        """
         self.host = host.rstrip("/")
         self._password = password
         # 署名に使う認証 hash。ローカル API は TP-Link ID ではなくローカル管理アカウント名 (通常 admin) で検証する。
@@ -167,17 +186,33 @@ class DecoClient:
         params: dict[str, str] | None = None,
         data: dict[str, str] | None = None,
     ) -> requests.Response:
+        verify = self._verify_ssl
         try:
-            return requests.post(
-                f"{self.host}/cgi-bin/luci/;stok={self._stok}/{path}",
-                params=params,
-                data=data,
-                headers={"Content-Type": "application/json"},
-                cookies={"sysauth": self._sysauth} if self._sysauth else None,
-                timeout=self._timeout,
-                verify=self._verify_ssl,
-            )
+            # requests.post と同じく要求ごとに Session を作り、接続を使い回さない。
+            with requests.Session() as session:
+                # redirect を追うと、証明書を確かめられない相手 (http など) へログインの本文を送り直しうるので、失敗にする。
+                session.max_redirects = 0
+                if isinstance(verify, str):
+                    session.mount("https://", _PinnedCertAdapter(verify))
+                    # 環境変数の proxy を通す接続では fingerprint を照合できないので、直接つなぐ。
+                    session.trust_env = False
+                    # Deco の証明書は自己署名なので、CA での検証を重ねると、fingerprint が一致しても失敗する。
+                    verify = False
+                return session.post(
+                    f"{self.host}/cgi-bin/luci/;stok={self._stok}/{path}",
+                    params=params,
+                    data=data,
+                    headers={"Content-Type": "application/json"},
+                    cookies={"sysauth": self._sysauth} if self._sysauth else None,
+                    timeout=self._timeout,
+                    verify=verify,
+                )
         # 例外の文字列には stok を含む URL が入るので、メッセージには型名だけを載せる。
+        except requests.exceptions.SSLError as err:
+            raise DecoConnectionError(
+                f"Cannot establish trusted TLS with Deco at {self.host}: "
+                "check its certificate against DECO_CERT_SHA256 / VERIFY_SSL"
+            ) from err
         except (requests.ConnectionError, requests.Timeout) as err:
             raise DecoConnectionError(
                 f"Cannot reach Deco at {self.host}: {type(err).__name__}"

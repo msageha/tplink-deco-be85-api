@@ -95,7 +95,7 @@ run = """
 set -euo pipefail
 spec="$(mktemp web/openapi.json.XXXXXX)"
 trap 'rm -f "$spec"' EXIT
-PASSWORD=dummy TPLINK_EMAIL=dummy@example.com DECO_HOST=http://192.0.2.1 PYTHONPATH=api/src \
+PASSWORD=dummy TPLINK_EMAIL=dummy@example.com DECO_HOST=https://192.0.2.1 PYTHONPATH=api/src \
   uv run --locked --project api python -c 'import json, sys; from main import app; json.dump(app.openapi(), sys.stdout)' \
   > "$spec"
 # 同時に動くほかの生成 (lint-web と build-web 等) が書きかけの OpenAPI を読まないよう、書き終えてから置き換える。
@@ -165,7 +165,7 @@ run = "docker build -t deco-be85-api:latest ."
 description = "Docker イメージを build し、root filesystem を read-only にして capability をすべて外した状態で port 8000 で起動する。PASSWORD・TPLINK_EMAIL は fnox.toml から復号し、ほかの設定は環境変数をそのまま渡す"
 depends = ["build-image"]
 # -e NAME (値なし) は設定されている変数だけを渡すので、未設定の任意項目にはアプリ (api/src/settings.py) の既定値が使われる
-run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT -e PROMETHEUS_URL -e LOKI_URL -e LOG_SHIPPING_INTERVAL -e SPEEDTEST_INTERVAL deco-be85-api:latest"
+run = "fnox exec --only PASSWORD --only TPLINK_EMAIL --if-missing error -- docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 -e PASSWORD -e TPLINK_EMAIL -e DECO_HOST -e ACCOUNT -e VERIFY_SSL -e TIMEOUT -e TMP_PORT -e PROMETHEUS_URL -e LOKI_URL -e LOG_SHIPPING_INTERVAL -e SPEEDTEST_INTERVAL -e ALLOWED_HOSTS -e DECO_CERT_SHA256 deco-be85-api:latest"
 
 [tasks.check-image]
 description = "Docker イメージを build し、read-only・capability なしで起動して /api/health と web UI が応答するかを確かめる (CI の image job と同じ)。Deco には接続しない"
@@ -254,7 +254,9 @@ pnpm --dir web install --frozen-lockfile
 """
 
 [env]
-DECO_HOST = "http://172.16.1.1"
+DECO_HOST = "https://172.16.1.1"
+# DECO_HOST の Deco の証明書の fingerprint。読み方と、読み直しが要るときは README の「セットアップ」にある
+DECO_CERT_SHA256 = "E7:BE:92:8B:6D:2F:13:9D:37:DA:8B:0A:8F:66:A0:FE:9A:AE:58:8A:9B:D9:C9:C2:78:F7:9D:4A:F4:AE:0C:1C"
 # astro は既定で、利用状況を telemetry.astro.build へ送る。
 ASTRO_TELEMETRY_DISABLED = "1"
 # secret (PASSWORD: Deco の管理パスワード、TPLINK_EMAIL: Deco のオーナーの TP-Link ID) は fnox.toml で管理し、[env] には書かない。
