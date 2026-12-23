@@ -24,7 +24,6 @@ from deco import (
     DecoConnectionError,
     DecoError,
     DecoRequestTooLargeError,
-    DecoTls,
     TmpClient,
     TmpCredentials,
 )
@@ -44,9 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             settings.deco_host,
             password=settings.password,
             account=settings.account,
-            tls=DecoTls(
-                verify=settings.verify_ssl, cert_sha256=settings.deco_cert_sha256
-            ),
+            verify_ssl=settings.deco_cert_sha256 or settings.verify_ssl,
             timeout=settings.timeout,
         )
     )
@@ -148,14 +145,12 @@ async def no_store_api_responses(  # noqa: PLR0917 - Starlette が位置引数�
     return response
 
 
-# 認証が無いので、攻撃者のドメインの名前を LAN のこのサーバーの IP に向ける DNS rebinding で、別のサイトのページから
-# 同じ origin として読み書きされうる。そうした要求は Host が攻撃者のドメインになるので、知っている名前の Host だけを受ける。
-# Origin と Host の照合 (reject_cross_origin_writes) は、両方が攻撃者のドメインになるこの経路を止められない。
-# Starlette は後に登録した middleware を外側で動かすので、Origin の照合より後 (外側) に登録し、知らない名前の要求を先に断る。
+# 攻撃者のドメインをこのサーバーの IP に向ける DNS rebinding では、別のサイトのページが同じ origin として読み書きできる。
+# Origin と Host がどちらも攻撃者のドメインになり、reject_cross_origin_writes では止まらないので、知っている名前の Host だけを受ける。
 app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=["localhost", "127.0.0.1", *settings.allowed_hosts],
-    # 既定では www. の付く名前だけを許すと、付かない名前の要求を redirect で受ける。知らない名前は一律に断る。
+    # 既定では、www. の付く名前だけを許したとき、付かない名前の要求を断らずに redirect する。
     www_redirect=False,
 )
 

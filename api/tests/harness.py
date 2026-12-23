@@ -706,9 +706,15 @@ class Api:
         self._session.trust_env = False
 
     def get(
-        self, path: str, *, params: dict[str, Any] | None = None
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> requests.Response:
-        return self._session.get(f"{self.base_url}{path}", params=params, timeout=30)
+        return self._session.get(
+            f"{self.base_url}{path}", params=params, headers=headers, timeout=30
+        )
 
     def post(
         self,

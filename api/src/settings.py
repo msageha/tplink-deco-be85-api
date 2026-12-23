@@ -6,27 +6,31 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # 必須の値が欠けたときの validation エラーには入力値の一覧が付き、PASSWORD がログに平文で出るので隠す。
-    model_config = SettingsConfigDict(hide_input_in_errors=True)
-
-    # password と tplink_email が空のまま起動すると、呼び出しのたびに失敗する認証を送り、
-    # ルーターの失敗回数の上限を消費するので、空の値は拒否する。
-    password: str = Field(
-        min_length=1, description="Deco の管理パスワード (TP-Link ID のパスワード)"
+    model_config = SettingsConfigDict(
+        # 必須の値が欠けたときの validation エラーには入力値の一覧が付き、PASSWORD がログに平文で出るので隠す。
+        hide_input_in_errors=True,
+        # compose の `${NAME:-}` などが渡す空の値は未設定として扱い、必須の値なら起動を止める。password や tplink_email が
+        # 空のまま起動すると、呼び出しのたびに失敗する認証を送り、ルーターの失敗回数の上限を消費する。
+        env_ignore_empty=True,
     )
+
+    password: str = Field(description="Deco の管理パスワード (TP-Link ID のパスワード)")
     deco_host: str = Field(description="Deco の URL")
     tplink_email: str = Field(
-        min_length=1,
         description="Deco のオーナーの TP-Link ID の email。Deco アプリと同じ TMP の接続の認証に使う",
     )
     account: str = Field(
         default="admin", description="署名 hash に使うローカル管理アカウント名"
     )
-    verify_ssl: bool = Field(default=False, description="HTTPS 時に証明書を検証するか")
-    deco_cert_sha256: (
-        Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None
-    ) = Field(
+    verify_ssl: bool = Field(
+        default=False,
+        description=(
+            "HTTPS 時に証明書を CA で検証するか。DECO_CERT_SHA256 を設定したときは使わない"
+        ),
+    )
+    deco_cert_sha256: str | None = Field(
         default=None,
+        pattern=r"^(?:[0-9A-Fa-f]{2}:?){31}[0-9A-Fa-f]{2}$",
         description=(
             "Deco の HTTPS の証明書の SHA-256 fingerprint (16 進。`:` 区切りも可)。設定すると、違う証明書の相手には"
             "接続しない。DECO_HOST が https のときだけ設定できる"
@@ -36,7 +40,8 @@ class Settings(BaseSettings):
     allowed_hosts: Annotated[
         list[
             Annotated[
-                str, StringConstraints(pattern=r"^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$")
+                str,
+                StringConstraints(pattern=r"^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$"),
             ]
         ],
         NoDecode,
@@ -90,20 +95,11 @@ class Settings(BaseSettings):
         ),
     )
 
-    @field_validator("deco_cert_sha256", mode="before")
-    @classmethod
-    def _normalize_fingerprint(cls, value: object) -> object:
-        # openssl x509 -fingerprint が出す `AB:CD:...` の形も受け付ける。
-        # compose の `${DECO_CERT_SHA256:-}` などが渡す空の値は、未設定として扱う。
-        if not isinstance(value, str) or value == "":
-            return value or None
-        return value.replace(":", "").lower()
-
     @field_validator("allowed_hosts", mode="before")
     @classmethod
     def _split_hosts(cls, value: object) -> object:
         if isinstance(value, str):
-            return [host.strip().lower() for host in value.split(",") if host.strip()]
+            return [host.strip() for host in value.split(",") if host.strip()]
         return value
 
     @model_validator(mode="after")

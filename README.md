@@ -60,27 +60,29 @@ mise exec -- fnox -c ./fnox.local.toml set PASSWORD --provider age
 mise exec -- fnox -c ./fnox.local.toml set TPLINK_EMAIL --provider age
 ```
 
-接続先の Deco の URL (`DECO_HOST`) と、その HTTPS の証明書の fingerprint (`DECO_CERT_SHA256`) は `mise.toml` の `[env]` で設定します。
-Web API (luci) のログインは、Deco が配る公開鍵でパスワードを暗号化するだけで、相手が本物の Deco かは確かめません。
-Deco の証明書は自己署名なので、`DECO_HOST` を https にしても CA では確かめられず、ルーターとの間に入った相手に
-パスワードを渡しうります。そこで、実機の証明書の SHA-256 fingerprint を `DECO_CERT_SHA256` に設定し、違う証明書の相手には
-接続しないようにします (Deco を初期化したりファームウェアを更新したりして証明書が変わったら、設定し直します)。
-fingerprint は次のように読み、出力の `sha256 Fingerprint=` より後ろを設定します。読むときに間に入られていると偽の証明書を
-固定してしまうので、Deco に直接つながる信頼できる端末 (有線や、Deco 自身の Wi-Fi につないだ端末) で読みます。
+接続先の Deco の URL (`DECO_HOST`) と、その HTTPS の証明書の SHA-256 fingerprint (`DECO_CERT_SHA256`) は `mise.toml` の `[env]` で設定します。
+Web API (luci) のログインは相手が本物の Deco かを確かめず、Deco の証明書は自己署名なので CA でも確かめられません。
+`DECO_CERT_SHA256` を設定すると、違う証明書の相手には接続しません。設定しないと、ルーターとの間に入った相手に管理パスワードを取られえます。
+
+fingerprint は次のコマンド (IP アドレスは Deco のもの) で読み、出力の `=` より後ろを設定します。間に入った相手の証明書を
+登録しないよう、Deco に有線か Deco の Wi-Fi で直接つないだ、信頼できる端末で読みます。
 
 ```bash
 openssl s_client -connect 172.16.1.1:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
 
+Deco の初期化・LAN の IP アドレスの変更・ファームウェアの更新などで証明書が変わると、luci を使う API は 504 を返します。
+同じ手順で読み直して、設定し直してください。
+
 Deco アプリと同じ経路 (TMP) の認証は SPAKE2+ (PAKE) で、正しいパスワードの verifier を持たない接続先はセッションを
 確立できず、パスワードも渡らないので、接続先の鍵の登録は要りません。ほかの設定値にはアプリ側に既定値があり、
-変えるときだけ環境変数で渡します。
+変えるときだけ環境変数で渡します (空の値は未設定として扱います)。
 
 | 変数                    | 既定値  | 説明                                                                                           |
 | ----------------------- | ------- | ---------------------------------------------------------------------------------------------- |
 | `ACCOUNT`               | `admin` | 署名 hash に使うローカル管理アカウント名                                                       |
 | `DECO_CERT_SHA256`      | なし    | Deco の HTTPS の証明書の SHA-256 fingerprint (`:` 区切りも可)。`DECO_HOST` が https のときだけ |
-| `VERIFY_SSL`            | `false` | HTTPS 時に証明書を CA で検証するか (Deco の自己署名の証明書は検証できない)                     |
+| `VERIFY_SSL`            | `false` | HTTPS 時に証明書を CA で検証するか。`DECO_CERT_SHA256` を設定したときは使わない                |
 | `ALLOWED_HOSTS`         | なし    | localhost・127.0.0.1 のほかに受け付ける `Host` のホスト名 (`,` 区切り、port を除く)            |
 | `TIMEOUT`               | `30`    | ルーター・Prometheus・Loki への通信のタイムアウト (秒)                                         |
 | `TMP_PORT`              | `30001` | Deco の TMP (TPAP) の TLS の port                                                              |
@@ -160,7 +162,7 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
 - `PASSWORD`・`TPLINK_EMAIL`・`DECO_HOST` はイメージに含めず、実行時に環境変数で渡します。mise を
   使わずに起動する場合 (docker compose 等) は、この 3 つを直接渡せば fnox は要りません。
 - ほかの機器やコンテナから使うときは、そこから呼ぶときのホスト名 (reverse proxy の公開名・コンテナ名・ホストの IP
-  アドレス等) を `ALLOWED_HOSTS` に設定します。設定していない名前の `Host` の要求は 400 で断ります。
+  アドレス等) を `ALLOWED_HOSTS` に設定します。設定していない名前の要求は 400 で断ります (「[注意](#注意)」)。
 - Deco には `DECO_HOST` を https の URL にし、`DECO_CERT_SHA256` を渡してつなぎます (「セットアップ」)。
 
 ## 記録
@@ -184,6 +186,7 @@ flowchart LR
 
 ```yaml
 # Prometheus の scrape の設定の例。/api/metrics は Deco に 5 回問い合わせるので、数秒かかる
+# このサーバーの ALLOWED_HOSTS に、targets のホスト名か IP アドレス (この例では 192.168.1.10) を入れておく
 scrape_configs:
   - job_name: deco
     scrape_interval: 1m
@@ -290,15 +293,15 @@ Deco が値を返さなかったメトリクス (通信量の合計は、値を�
 
 ### エラー
 
-| Status    | 意味                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)                                        |
-| 404       | (`/api/history`) `PROMETHEUS_URL` が設定されていない                                                         |
-| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)。下の説明を参照                |
-| 403       | ブラウザが別の origin のページから送った、状態を変えるリクエスト (`Origin` のホストとポートが `Host` と違う) |
-| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない                         |
-| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                                              |
-| 504       | ルーターに到達できない (`DecoConnectionError`)                                                               |
+| Status    | 意味                                                                                                                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 400 / 422 | リクエスト検証エラー (`confirm` 無し、未知の `settings` フィールド等)。400 は、`Host` が `ALLOWED_HOSTS` に無いときにも返す |
+| 404       | (`/api/history`) `PROMETHEUS_URL` が設定されていない                                                                        |
+| 401       | ルーターへのログイン失敗 (`DecoAuthError`。TMP は email かパスワードの不一致)。下の説明を参照                               |
+| 403       | ブラウザが別の origin のページから送った、状態を変えるリクエスト (`Origin` のホストとポートが `Host` と違う)                |
+| 413       | `/api/app/...` の `params` や Wi-Fi の書き込みの設定が、TMP の 1 packet に収まらない                                        |
+| 502       | ルーターがエラーや不正な応答を返した (`detail` と `error_code`)                                                             |
+| 504       | ルーターに到達できないか、証明書が `DECO_CERT_SHA256` と違う (`DecoConnectionError`)                                        |
 
 ルーターはログインの失敗の回数を制限するので、パスワードを拒否されたら、以後の要求・ログの送信・スピードテストの定期実行はログインを試さずに失敗します (要求には 401 を返します)。`PASSWORD` などの設定を直してサーバーを起動し直すか、ルーター側を直したときは `POST /api/login` でログインし直してください (TMP の経路は起動し直しだけ)。
 

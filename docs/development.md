@@ -35,7 +35,7 @@ api/
       web.py           web UI の静的ファイルの配信 (キャッシュのヘッダ)
       static/          web UI のビルド結果 (mise run build-web が置く。追跡しない)
     settings.py      環境変数 (pydantic-settings)
-    main.py          FastAPI アプリ、セキュリティヘッダ・API の応答の no-store・別の origin からの書き込みの拒否の middleware、例外 → HTTP status の対応
+    main.py          FastAPI アプリ、セキュリティヘッダ・API の応答の no-store・知らない Host の要求の拒否・別の origin からの書き込みの拒否の middleware、例外 → HTTP status の対応
   tests/             e2e テスト (起動した API に、luci と TMP を模した fake の Deco と、fake の Prometheus・Loki をつないで HTTP で叩く)
 web/
   astro.config.mjs   base (/static)・CSP・dev server の proxy

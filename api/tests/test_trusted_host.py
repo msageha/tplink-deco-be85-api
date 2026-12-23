@@ -1,5 +1,5 @@
 """
-Host の照合: localhost・127.0.0.1 と ALLOWED_HOSTS の名前の Host だけを受け、ほかは 400 で断る (README「起動」)。
+Host の照合: localhost・127.0.0.1 と ALLOWED_HOSTS の名前の Host だけを受け、ほかは 400 で断る (README「注意」)。
 
 DNS rebinding で、攻撃者のドメインの名前のままこのサーバーに届く要求を断るため。
 """
@@ -9,24 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-import requests
 
 from tests.fake_tmp import FakeTmp
 from tests.harness import ROUTER_PASSWORD, Api, FakeDeco, Stack, run_api
-
-
-def _get_with_host(
-    api: Api, *, host: str, path: str = "/api/health"
-) -> requests.Response:
-    with requests.Session() as session:
-        # 実行環境の HTTP_PROXY などを使わず、loopback の API サーバーへ直接つなぐ。
-        session.trust_env = False
-        return session.get(
-            f"{api.base_url}{path}",
-            headers={"Host": host},
-            timeout=30,
-            allow_redirects=False,
-        )
 
 
 @contextmanager
@@ -45,7 +30,9 @@ def _api(tmp_path: Path, *, env: dict[str, str]) -> Generator[Api]:
 def test_loopback_hosts_are_accepted_by_default(*, stack: Stack, host: str) -> None:
     stack.reset()
 
-    assert _get_with_host(stack.api, host=host).status_code == 200
+    response = stack.api.get("/api/health", headers={"Host": host})
+
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -54,7 +41,7 @@ def test_loopback_hosts_are_accepted_by_default(*, stack: Stack, host: str) -> N
 def test_other_hosts_are_rejected_by_default(*, stack: Stack, host: str) -> None:
     stack.reset()
 
-    response = _get_with_host(stack.api, path="/api/devices", host=host)
+    response = stack.api.get("/api/devices", headers={"Host": host})
 
     assert response.status_code == 400
     assert stack.router.arrivals == []
@@ -82,7 +69,7 @@ def test_allowed_hosts_are_accepted_in_addition_to_loopback(tmp_path: Path) -> N
     }
     with _api(tmp_path, env=env) as api:
         statuses = {
-            host: _get_with_host(api, host=host).status_code
+            host: api.get("/api/health", headers={"Host": host}).status_code
             for host in (
                 "deco-api.example.net",
                 "deco-api:8000",
