@@ -90,8 +90,9 @@ async def run_speedtests(
         )
         # 一度も測っていなければ時刻が無いので、すぐに測る。
         elapsed = time.time() - (result.last_speed_test_time or 0)
-        # 未来の時刻は Deco の時計のずれなので、待つ基準にしない (ずれの分だけ測らなくなる)。
-        if 0 <= elapsed < interval.total_seconds():
+        # Deco の時計が進んでいると未来の時刻になる。間隔より小さいずれは測った直後とみなし、
+        # それ以上のずれは、ずれの分だけ測らなくなるので待つ基準にしない。
+        if abs(elapsed) < interval.total_seconds():
             return interval - timedelta(seconds=elapsed)
         await service.run(service.client.start_speedtest)
         return interval
