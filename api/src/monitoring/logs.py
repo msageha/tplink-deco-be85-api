@@ -22,6 +22,9 @@ _PAGE_SIZE = 1000
 # ルーターが返すページ数の上限。Deco が持つ直近のログはこれよりずっと少ないページに収まるので、超えるのは不正な応答。
 # 読む間は client の lock を持つので、際限なく読まない。
 _MAX_PAGES = 100
+# 送った行がスナップショットに無いときに、作り直させる回数の上限。Deco は、成功の応答を返しながら古い方の一部の行だけの
+# スナップショットを作ることがあり、応答からは区別できない。作り直しても無ければ、送った行は Deco から消えたとみなす。
+_MAX_REBUILDS = 4
 # Loki の時刻 (UNIX 時刻のナノ秒、int64) で表せる年の上限。これ以降の時刻は時刻として読まない。
 _MAX_YEAR = 2261
 _LINE_RE = re.compile(
@@ -162,9 +165,9 @@ def _sent_end(
 
     lines はスナップショットの first 行目から最後 (total 行) までの行。Deco は行を末尾に足して先頭から消すので、
     送った行の直後は after.total 行目より後にはない。その範囲で after.tail と一致する最も後ろの位置を返す
-    (古い行が消えて after.tail の後ろの一部だけがスナップショットの先頭に残っていれば、その長さ)。lines の範囲では
-    決められなければ None (より古い行を読めば決まりうる)。全部の行を読んでも一致しなければ 0 (送った行は
-    すべて消えた)。同じ並びが繰り返されて区別できないときは、消えた行が最も少ないとみなす。
+    (古い行が消えて after.tail の後ろの一部だけがスナップショットの先頭に残っていれば、その長さ)。lines の範囲に
+    無ければ None (より古い行を読めば決まりうる)。同じ並びが繰り返されて区別できないときは、消えた行が最も少ないと
+    みなす。
     """
     tail = after.tail
     for end in range(min(after.total, total), 0, -1):
@@ -176,18 +179,18 @@ def _sent_end(
         window = lines[end - width - first : end - first]
         if list(window) == list(tail[-width:]):
             return end
-    return 0 if first == 0 else None
+    return None
 
 
 def _read_snapshot(
     client: DecoClient, *, after: LogCursor | None
-) -> tuple[list[str], int, int]:
+) -> tuple[list[str], int, int | None]:
     """
     ログのスナップショットを作り、after の後の行を選ぶのに要るページまでを読む。
 
     最新のページから遡り、送った位置が決まるところまで読む。after が None なら全部のページを読む。
     戻り値は、読んだ行 (Deco が持つ順) と、スナップショットの全部の行数と、読んだ行の中での送った行の直後の位置
-    (after が None なら 0)。
+    (after が None のときと、送った行がスナップショットに無いときは None)。
 
     Raises:
         DecoError: Deco の失敗、または応答の形が想定と違う。
@@ -218,8 +221,7 @@ def _read_snapshot(
             break
     lines = [line for read in reversed(pages) for line in read]
     first = total - len(lines)
-    # 返す位置は、読んだ行の中での位置にする。
-    return lines, total, max((end or 0) - first, 0)
+    return lines, total, None if end is None else end - first
 
 
 def read_new_logs(
@@ -239,7 +241,12 @@ def read_new_logs(
         DecoError: Deco の失敗、または応答の形が想定と違う。
     """
     tz = _offset(client.get_time_settings())
-    lines, total, start = _read_snapshot(client, after=after)
+    lines, total, sent_end = _read_snapshot(client, after=after)
+    for _ in range(_MAX_REBUILDS):
+        if after is None or sent_end is not None:
+            break
+        lines, total, sent_end = _read_snapshot(client, after=after)
+    start = sent_end or 0
     # 送った行の直後から読む行は、送った最後の行の続きとして時刻を決める (時刻の無い行がその続きでも)。
     before = None
     if after is not None and start > 0:
