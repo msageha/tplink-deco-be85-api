@@ -29,7 +29,7 @@ _LINE_RE = re.compile(
     r"\w+\.(?P<level>\w+) "
 )
 _TIME_FORMAT = "%a %b %d %H:%M:%S %Y"
-# カーソルに持つ、最後に送った行の数の下限。送った位置は、この並びと一致する位置から決める。
+# スナップショットから送った位置を探すときに照合する、最後に送った行の数の下限。
 _TAIL_LINES = 50
 # 秒ごとの順番の最大を覚えておく期間 (最も新しい秒から)。これより前の秒に時計が戻って同じ行が書かれると、
 # 前に付けた順番と重なりうる。
@@ -49,12 +49,10 @@ class LogEntry(NamedTuple):
 class LogCursor(NamedTuple):
     """送った行の最後の位置。"""
 
-    # 送った時点で Deco が持っていた行の数。
-    total: int
-    # そのときの最後の行の秒と順番。その後ろに増えた、時刻の無い行 (前の行の続き) の時刻に使う。
+    # 送った時点で Deco が持っていた全部の行 (Deco が持つ順)。次の回はこの後ろに増えた行を送る。
+    lines: tuple[str, ...]
+    # lines の最後の行の秒と順番。その後ろに増えた、時刻の無い行 (前の行の続き) の時刻に使う。
     last: tuple[datetime, int]
-    # そのときの最後の行の並び (Deco が持つ順)。次の回はこの並びの後ろを送る。
-    tail: tuple[str, ...]
     # 秒ごとの、付けた順番の最大。Deco の時計が戻って同じ秒の行が増えても、前に付けた順番と重ねない。
     positions: dict[datetime, int]
 
@@ -138,56 +136,51 @@ def _lines(page: dict[str, Any]) -> list[str]:
     return [item["content"] for item in items]
 
 
-def _tail(lines: Sequence[str]) -> tuple[str, ...]:
+def _tail(sent: Sequence[str]) -> list[str]:
     """
-    カーソルに持つ、最後の行の並び。
+    送った行のうち、スナップショットから送った位置を探すときに照合する、最後の行の並び。
 
     最後の _TAIL_LINES 行に、2 つ以上の秒の行が入るまで遡る。同じ秒の行は同じ内容が繰り返されうるが、
-    時刻の違う行を含む並びは、Deco の時計が戻らない限り繰り返されないので、次の回にこの並びの位置を区別できる。
+    時刻の違う行を含む並びは、Deco の時計が戻らない限り繰り返されないので、この並びの位置を区別できる。
     """
-    start = max(len(lines) - _TAIL_LINES, 0)
-    seconds = {m["time"] for line in lines[start:] if (m := _LINE_RE.match(line))}
+    start = max(len(sent) - _TAIL_LINES, 0)
+    seconds = {m["time"] for line in sent[start:] if (m := _LINE_RE.match(line))}
     while start > 0 and len(seconds) < 2:  # noqa: PLR2004 - 2 つの秒
         start -= 1
-        if m := _LINE_RE.match(lines[start]):
+        if m := _LINE_RE.match(sent[start]):
             seconds.add(m["time"])
-    return tuple(lines[start:])
+    return list(sent[start:])
 
 
-def _sent_end(
-    lines: Sequence[str], *, first: int, total: int, after: LogCursor
-) -> int | None:
+def _sent_end(lines: list[str], *, first: int, sent: Sequence[str]) -> int | None:
     """
-    スナップショットのうち、after までに送った行の直後の位置 (スナップショットの先頭からの行数)。
+    lines のうち、送った行の直後の位置 (lines の先頭からの行数)。
 
-    lines はスナップショットの first 行目から最後 (total 行) までの行。Deco は行を末尾に足して先頭から消すので、
-    送った行の直後は after.total 行目より後にはない。その範囲で after.tail と一致する最も後ろの位置を返す
-    (古い行が消えて after.tail の後ろの一部だけがスナップショットの先頭に残っていれば、その長さ)。lines の範囲では
-    決められなければ None (より古い行を読めば決まりうる)。全部の行を読んでも一致しなければ 0 (送った行は
-    すべて消えた)。同じ並びが繰り返されて区別できないときは、消えた行が最も少ないとみなす。
+    lines はスナップショットの first 行目から最後までの行、sent は前回までに送った行。Deco は行を末尾に足して
+    先頭から消すので、送った行の直後はスナップショットの len(sent) 行目より後にはない。その範囲で sent の最後の
+    並びと一致する最も後ろの位置を返す (古い行が消えて並びの後ろの一部だけがスナップショットの先頭に残っていれば、
+    その長さ)。lines の範囲に無ければ None (より古い行を読めば決まりうる)。同じ並びが繰り返されて区別できない
+    ときは、消えた行が最も少ないとみなす。
     """
-    tail = after.tail
-    for end in range(min(after.total, total), 0, -1):
-        width = min(len(tail), end)
-        if end - width < first:
+    tail = _tail(sent)
+    for end in range(min(len(sent) - first, len(lines)), 0, -1):
+        width = min(len(tail), first + end)
+        if width > end:
             break
-        if lines[end - 1 - first] != tail[-1]:
-            continue
-        window = lines[end - width - first : end - first]
-        if list(window) == list(tail[-width:]):
+        if lines[end - 1] == tail[-1] and lines[end - width : end] == tail[-width:]:
             return end
-    return 0 if first == 0 else None
+    return None
 
 
 def _read_snapshot(
-    client: DecoClient, *, after: LogCursor | None
-) -> tuple[list[str], int, int]:
+    client: DecoClient, *, sent: Sequence[str]
+) -> tuple[list[str], int, int | None]:
     """
-    ログのスナップショットを作り、after の後の行を選ぶのに要るページまでを読む。
+    ログのスナップショットを作り、sent の後の行を選ぶのに要るページまでを読む。
 
-    最新のページから遡り、送った位置が決まるところまで読む。after が None なら全部のページを読む。
+    最新のページから遡り、送った位置が決まるところまで読む。決まらなければ全部のページを読む。
     戻り値は、読んだ行 (Deco が持つ順) と、スナップショットの全部の行数と、読んだ行の中での送った行の直後の位置
-    (after が None なら 0)。
+    (送った行がスナップショットに無ければ None)。
 
     Raises:
         DecoError: Deco の失敗、または応答の形が想定と違う。
@@ -197,29 +190,19 @@ def _read_snapshot(
     pages_count = first_page.get("totalNum")
     if not isinstance(pages_count, int) or pages_count > _MAX_PAGES:
         raise DecoError("Deco returned an unexpected log page")
-    # 新しいページから順に読んで溜め、最後に古い順へ並べ直す。
-    pages: list[list[str]] = []
-    total = 0
-    end: int | None = None
+    lines: list[str] = []
     for index in range(pages_count - 1, -1, -1):
         page = (
-            _lines(first_page)
+            first_page
             if index == 0
-            else _lines(client.read_system_log(index=index, limit=_PAGE_SIZE))
+            else client.read_system_log(index=index, limit=_PAGE_SIZE)
         )
-        if not pages:
-            total = index * _PAGE_SIZE + len(page)
-        pages.append(page)
-        if after is None:
-            continue
-        lines = [line for read in reversed(pages) for line in read]
-        end = _sent_end(lines, first=index * _PAGE_SIZE, total=total, after=after)
+        lines = _lines(page) + lines
+        first = index * _PAGE_SIZE
+        end = _sent_end(lines, first=first, sent=sent)
         if end is not None:
-            break
-    lines = [line for read in reversed(pages) for line in read]
-    first = total - len(lines)
-    # 返す位置は、読んだ行の中での位置にする。
-    return lines, total, max((end or 0) - first, 0)
+            return lines, first + len(lines), end
+    return lines, len(lines), None
 
 
 def read_new_logs(
@@ -239,7 +222,13 @@ def read_new_logs(
         DecoError: Deco の失敗、または応答の形が想定と違う。
     """
     tz = _offset(client.get_time_settings())
-    lines, total, start = _read_snapshot(client, after=after)
+    sent = () if after is None else after.lines
+    lines, total, sent_end = _read_snapshot(client, sent=sent)
+    # Deco は、成功の応答を返しながら、新しい方の行が欠けたスナップショットを作ることがある。どの行も送ってあれば、
+    # 送った位置を変えずに次の回に任せる。最後の行は途中で切れていることもありうるので、ほかに行があれば比べない。
+    if sent_end is None and set(lines[:-1] or lines) <= set(sent):
+        return [], after
+    start = sent_end or 0
     # 送った行の直後から読む行は、送った最後の行の続きとして時刻を決める (時刻の無い行がその続きでも)。
     before = None
     if after is not None and start > 0:
@@ -266,4 +255,4 @@ def read_new_logs(
         for second, position in positions.items()
         if newest is not None and newest - second <= _POSITION_RETENTION
     }
-    return entries, LogCursor(total, last, _tail(lines), positions)
+    return entries, LogCursor((*sent, *lines[start:])[-total:], last, positions)

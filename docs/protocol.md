@@ -108,6 +108,8 @@ luci の `log_export?form=feedback_log` は、`build` の時点のログを古�
 `totalNum` はそのときの `limit` でのページ数です。各行は `Wed Dec 23 00:59:09 2026 daemon.err nrd[2958]: <本文>` の形で、
 時刻は秒単位・タイムゾーン無しの Deco のローカル時刻 (`device?form=timesetting` の `timezone` は UTC からの分の文字列。例: `"540"`)
 です。Deco は直近のログだけを持ち、全重要度で 1 分に数百行が出る状態では 1 時間分ほどでした。
+`build` は、`error_code` 0 を返しながら、古い方の一部の行だけで切れたスナップショットを作ることがあります。
+応答からは区別できず、`read` し直しても行は増えません。`build` し直すとたいてい全部の行が返りますが、続けて切れることもあります。
 `device?form=speedtest` の read は、測っていない値 (`ping_time`・`ping_jitter` など) を `-1` で返します。
 
 実機の write では、次を確かめています。
