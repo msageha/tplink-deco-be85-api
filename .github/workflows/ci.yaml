@@ -37,7 +37,7 @@ jobs:
       # リポジトリの Actions 許可設定で jdx/mise-action@* を許可している必要がある。
       # mise.lock があると --locked で install するので、mise.toml と食い違えばここで失敗する
       - name: Install mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           # renovate: depName=jdx/mise
           version: 2026.12.7
@@ -72,7 +72,7 @@ jobs:
       # テストが使うのは uv (と api/uv.lock の依存) だけなので、ほかのツールは入れない。
       # postinstall の hook (uv sync・pnpm install・git hooks の登録) は入れていないツールを使うので走らせない。
       - name: Install mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           # renovate: depName=jdx/mise
           version: 2026.12.7
@@ -107,7 +107,7 @@ jobs:
       # check-image が使うのは runner の docker と curl だけなので、mise 本体だけを入れ、ツールの導入・キャッシュの
       # 復元・postinstall の hook (uv sync・pnpm install・git hooks の登録) を省く。
       - name: Install mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           # renovate: depName=jdx/mise
           version: 2026.12.7
