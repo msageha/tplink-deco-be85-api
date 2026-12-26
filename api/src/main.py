@@ -1,4 +1,5 @@
 import asyncio
+import warnings
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -34,6 +35,10 @@ from monitoring import (
     PrometheusError,
 )
 from settings import settings
+
+# 証明書を確かめない HTTPS で Deco につなぐと、urllib3 が要求のたびに警告し、ほかのログを埋もれさせる。
+# 相手を確かめていないことは記録に残すため、消さずに起動ごとに 1 回だけ出す。
+warnings.filterwarnings("once", message="Unverified HTTPS request")
 
 
 @asynccontextmanager
