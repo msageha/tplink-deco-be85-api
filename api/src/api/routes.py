@@ -538,6 +538,17 @@ async def device_speedtest(service: Service) -> SpeedTest:
     return SpeedTest.model_validate(raw)
 
 
+@router.post("/device/speedtest", tags=["device"], status_code=202)
+async def device_speedtest_start(service: Service) -> None:
+    """
+    スピードテストを始める。1 分ほど回線の帯域を使う。
+
+    ルーターは測定を始めなくても成功を返すので、測れたかは GET の last_speed_test_time が変わったかで確かめる。
+    測定に使うサーバーの設定は、自動の選択に変わる。
+    """
+    await service.run(service.client.start_speedtest)
+
+
 @router.get("/cloud/device-info", tags=["cloud"])
 async def cloud_device_info(service: Service) -> CloudDeviceInfo:
     """クラウド連携情報 (model / role など)。"""

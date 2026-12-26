@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { getDeviceSpeedtest, postLuciDeviceSpeedtestWrite, type SpeedTest } from "@/api/generated";
+import { getDeviceSpeedtest, postDeviceSpeedtest, type SpeedTest } from "@/api/generated";
 import { LoadView } from "@/components/LoadView";
 import { ProblemText } from "@/components/ProblemText";
 import { RefreshStatus } from "@/components/RefreshStatus";
@@ -41,10 +41,11 @@ function finishedAfter(result: SpeedTest, before: number | null | undefined): bo
  * 測定を始めて、新しい結果が出るまで待つ。明示的に拒まれた失敗 (4xx・ルーターの error_code) は、測定が始まらなかったことを表す。
  * 結果が分からない失敗 (応答が届かない・中継の失敗など) では始まったかもしれないので、結果を読みに行く。
  */
-async function runSpeedTest(before: number | null | undefined, signal: AbortSignal) {
+async function runSpeedTest(signal: AbortSignal) {
+  // 画面に出している結果は、定期の測定などの後では古く、比べると始まっていない測定を終わったと取り違える。
+  const { last_speed_test_time: before } = await getDeviceSpeedtest({ signal });
   try {
-    // type と is_auto のどちらかが欠けると、ルーターは成功を返しながら測定を始めない。
-    await postLuciDeviceSpeedtestWrite({ params: { type: "single", is_auto: true } }, { signal });
+    await postDeviceSpeedtest({ signal });
   } catch (error) {
     if (!isOutcomeUnknown(error) || signal.aborted) {
       throw error;
@@ -105,13 +106,13 @@ export function SpeedTestCard() {
   useEffect(() => () => controller.current?.abort(), []);
 
   function start() {
-    if (run.status === "running" || state.status !== "ok") {
+    if (run.status === "running") {
       return;
     }
     const current = new AbortController();
     controller.current = current;
     setRun({ status: "running" });
-    runSpeedTest(state.data.last_speed_test_time, current.signal).then(
+    runSpeedTest(current.signal).then(
       () => {
         setRun({ status: "idle" });
         reload();
