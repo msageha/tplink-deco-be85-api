@@ -6,13 +6,13 @@ min_version = "2026.11.15"
 # Python 本体は mise ではなく uv が管理する (api/.python-version の minor を取得する)。
 [tools]
 uv = "0.13.15"
-prek = "0.6.0"
+prek = "0.6.1"
 jactionlint = "v2.7.1"
 dprint = "0.67.1"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
 fnox = "v1.52.0"
 gitleaks = "8.30.1"
-hadolint = "2.15.1"
+hadolint = "2.17.0"
 typos = "1.53.0"
 zizmor = "1.33.1"
 # jactionlint は PATH の shellcheck で run: を検査するため、ローカルと CI で揃えて pin する
