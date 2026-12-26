@@ -192,10 +192,11 @@ class DecoClient:
             with requests.Session() as session:
                 # redirect を追うと、証明書を確かめられない相手 (http など) へログインの本文を送り直しうるので、失敗にする。
                 session.max_redirects = 0
+                # 環境変数の proxy は使わず、直接つなぐ。相手を確かめない接続ではパスワードを proxy に取られえ、固定した接続では
+                # fingerprint を照合できないため。CA で検証するときだけは、CA を REQUESTS_CA_BUNDLE で渡せるよう環境変数を読む。
+                session.trust_env = verify is True
                 if isinstance(verify, str):
                     session.mount("https://", _PinnedCertAdapter(verify))
-                    # 環境変数の proxy を通す接続では fingerprint を照合できないので、直接つなぐ。
-                    session.trust_env = False
                     # Deco の証明書は自己署名なので、CA での検証を重ねると、fingerprint が一致しても失敗する。
                     verify = False
                 return session.post(

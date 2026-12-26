@@ -60,9 +60,14 @@ mise exec -- fnox -c ./fnox.local.toml set PASSWORD --provider age
 mise exec -- fnox -c ./fnox.local.toml set TPLINK_EMAIL --provider age
 ```
 
-接続先の Deco の URL (`DECO_HOST`) と、その HTTPS の証明書の SHA-256 fingerprint (`DECO_CERT_SHA256`) は `mise.toml` の `[env]` で設定します。
+接続先の Deco の URL (`DECO_HOST`) は `mise.toml` の `[env]` で設定します。
+
 Web API (luci) のログインは相手が本物の Deco かを確かめず、Deco の証明書は自己署名なので CA でも確かめられません。
-`DECO_CERT_SHA256` を設定すると、違う証明書の相手には接続しません。設定しないと、ルーターとの間に入った相手に管理パスワードを取られえます。
+そのため、ルーターとの間に入った相手に管理パスワードを取られえます。これを防ぐには、Deco の HTTPS の証明書の
+SHA-256 fingerprint を環境変数 `DECO_CERT_SHA256` に設定します。設定すると、違う証明書の相手には接続しません。
+
+ただし、BE85 は再起動や LAN の IP アドレスの変更のたびに証明書と鍵を作り直します。`DECO_CERT_SHA256` を設定していると、
+新しい fingerprint に設定し直してサーバーを起動し直すまで、luci を使う API は 504 を返します。
 
 fingerprint は次のコマンド (IP アドレスは Deco のもの) で読み、出力の `=` より後ろを設定します。間に入った相手の証明書を
 登録しないよう、Deco に有線か Deco の Wi-Fi で直接つないだ、信頼できる端末で読みます。
@@ -70,9 +75,6 @@ fingerprint は次のコマンド (IP アドレスは Deco のもの) で読み�
 ```bash
 openssl s_client -connect 172.16.1.1:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
-
-Deco の初期化・LAN の IP アドレスの変更・ファームウェアの更新などで証明書が変わると、luci を使う API は 504 を返します。
-同じ手順で読み直して、設定し直してください。
 
 Deco アプリと同じ経路 (TMP) の認証は SPAKE2+ (PAKE) で、正しいパスワードの verifier を持たない接続先はセッションを
 確立できず、パスワードも渡らないので、接続先の鍵の登録は要りません。ほかの設定値にはアプリ側に既定値があり、
@@ -163,7 +165,7 @@ distroless には Python 3.14 のイメージが無いので、ビルダで uv �
   使わずに起動する場合 (docker compose 等) は、この 3 つを直接渡せば fnox は要りません。
 - ほかの機器やコンテナから使うときは、そこから呼ぶときのホスト名 (reverse proxy の公開名・コンテナ名・ホストの IP
   アドレス等) を `ALLOWED_HOSTS` に設定します。設定していない名前の要求は 400 で断ります (「[注意](#注意)」)。
-- Deco には `DECO_HOST` を https の URL にし、`DECO_CERT_SHA256` を渡してつなぎます (「セットアップ」)。
+- `DECO_HOST` は https の URL にします。`DECO_CERT_SHA256` で証明書を固定するかは「セットアップ」を参照してください。
 
 ## 記録
 
