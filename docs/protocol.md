@@ -17,8 +17,8 @@ Deco の管理画面と同じログインフローを再現しています。
 この手順は、`keys` で受け取った公開鍵が本物の Deco のものかを確かめません。Deco は同じ luci を HTTPS (443) でも
 提供しますが、証明書は自己署名 (`CN=tplinkdeco.net`) で CA では確かめられません。そこで `DecoClient` は、証明書の SHA-256 fingerprint
 (`DECO_CERT_SHA256`) を渡されると、一致しない証明書の相手には要求を送りません。Deco は uhttpd の HTTPS を有効にするたびに
-証明書と鍵を作り直すので、fingerprint も公開鍵も、再起動や LAN の IP アドレスの変更のたびに変わります
-(BE85 / FW 1.3.0 のファームウェアで確認)。
+証明書と鍵を作り直すので、固定した fingerprint は、再起動や LAN の IP アドレスの変更のたびに合わなくなります。
+鍵も変わるので、証明書の代わりに証明書の公開鍵を固定しても同じです (BE85 / FW 1.3.0 のファームウェアで確認)。
 
 ```mermaid
 sequenceDiagram
