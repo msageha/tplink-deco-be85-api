@@ -2,12 +2,14 @@
 
 import time
 from pathlib import Path
+from typing import Any
 
 from tests.fake_tmp import FakeTmp
 from tests.harness import ROUTER_PASSWORD, FakeDeco, RouterCall, run_api
 
 _SPEEDTEST = "admin/device?form=speedtest"
-_START = RouterCall(_SPEEDTEST, "write", None)
+# 実機は、type と is_auto のどちらかが欠けると、成功を返しながら測定を始めない。
+_START = RouterCall(_SPEEDTEST, "write", {"type": "single", "is_auto": True})
 
 
 def _started(router: FakeDeco) -> int:
@@ -27,7 +29,15 @@ def test_speed_tests_start_every_interval(tmp_path: Path) -> None:
         FakeTmp.serve(password=ROUTER_PASSWORD) as app,
     ):
         router.respond_result(_SPEEDTEST, result={"ever_tested": False})
-        router.respond_result(_SPEEDTEST, result={}, operation="write")
+
+        def measure(_: object) -> dict[str, Any]:
+            router.respond_result(
+                _SPEEDTEST,
+                result={"ever_tested": True, "last_speed_test_time": int(time.time())},
+            )
+            return {"error_code": 0, "result": {}}
+
+        router.respond(_SPEEDTEST, envelope=measure, operation="write")
         with run_api(
             deco_host=router.url,
             tmp=app,

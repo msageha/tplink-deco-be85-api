@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 # スピードテストの間隔は 1 日などと長いので、失敗した回 (停電の後で Deco がまだ起動していないなど) は
 # 間隔を待たずにやり直す。
 _SPEEDTEST_RETRY_INTERVAL = timedelta(minutes=10)
+# 測定は 1 分ほどで終わる。結果を読み直す間隔と、測れなかったとみなすまでの時間。
+_SPEEDTEST_POLL_INTERVAL = timedelta(seconds=5)
+_SPEEDTEST_TIMEOUT = timedelta(minutes=5)
 
 
 async def _repeat(
@@ -78,27 +81,43 @@ async def run_speedtests(
     service: ClientService[DecoClient], *, interval: timedelta
 ) -> Never:
     """
-    前回の測定から interval が経つたびに、Deco にスピードテストを始めさせ続ける。結果は /api/metrics が読む。
+    前回の測定から interval が経つたびに、Deco にスピードテストをさせ続ける。結果は /api/metrics が読む。
 
     前回の測定は Deco が持つ時刻で判断するので、サーバーを起動し直しても間隔は変わらず、Deco アプリなどで
     測った分も数える。
     """
 
-    async def start_if_due() -> timedelta:
-        result = SpeedTest.model_validate(
+    async def read_result() -> SpeedTest:
+        return SpeedTest.model_validate(
             await service.run(service.client.get_speedtest_result)
         )
+
+    async def measure_if_due() -> timedelta:
+        result = await read_result()
+        last_tested = result.last_speed_test_time
         # 一度も測っていなければ時刻が無いので、すぐに測る。
-        elapsed = time.time() - (result.last_speed_test_time or 0)
+        elapsed = time.time() - (last_tested or 0)
         # Deco の時計が進んでいると未来の時刻になる。ずれが間隔より小さければ、その時刻から interval が経つまで待つ
         # (すぐに測ると、再起動のたびに測り直す)。それ以上のずれは、待つ時間が長くなりすぎるので待つ基準にしない。
         if abs(elapsed) < interval.total_seconds():
             return interval - timedelta(seconds=elapsed)
         await service.run(service.client.start_speedtest)
+        deadline = time.monotonic() + _SPEEDTEST_TIMEOUT.total_seconds()
+        while result.status == "fail" or result.last_speed_test_time in {
+            None,
+            last_tested,
+        }:
+            if time.monotonic() >= deadline:
+                raise DecoError(
+                    "Deco accepted the speed test but reported no new result "
+                    f"(status: {result.status!r})"
+                )
+            await asyncio.sleep(_SPEEDTEST_POLL_INTERVAL.total_seconds())
+            result = await read_result()
         return interval
 
     await _repeat(
-        start_if_due,
-        action="start a speed test",
+        measure_if_due,
+        action="run a speed test",
         retry_interval=min(interval, _SPEEDTEST_RETRY_INTERVAL),
     )

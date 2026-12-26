@@ -583,8 +583,17 @@ class DecoClient:
         )
 
     def start_speedtest(self) -> None:
-        """回線のスピードテストを始める。結果は終わった後 (1 分ほど) に get_speedtest_result で読む。"""
-        self.request("admin/device?form=speedtest", operation="write")
+        """
+        回線のスピードテストを始める。測定は 1 分ほどかかる。
+
+        Deco は測定を始めなくても成功を返すので、測れたかは get_speedtest_result の結果が新しくなったかで確かめる。
+        """
+        # type と is_auto のどちらかが欠けると、Deco は測定を始めない。
+        self.request(
+            "admin/device?form=speedtest",
+            operation="write",
+            params={"type": "single", "is_auto": True},
+        )
 
     def check_firmware(self) -> list[dict[str, Any]]:
         """TP-Link cloud に各ノードの最新ファームウェアを問い合わせる (数秒かかる)。"""
