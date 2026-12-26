@@ -7,7 +7,8 @@ from tests.fake_tmp import FakeTmp
 from tests.harness import ROUTER_PASSWORD, FakeDeco, RouterCall, run_api
 
 _SPEEDTEST = "admin/device?form=speedtest"
-_START = RouterCall(_SPEEDTEST, "write", None)
+# 実機は、type と is_auto のどちらかが欠けると、成功を返しながら測定を始めない。
+_START = RouterCall(_SPEEDTEST, "write", {"type": "single", "is_auto": True})
 
 
 def _started(router: FakeDeco) -> int:

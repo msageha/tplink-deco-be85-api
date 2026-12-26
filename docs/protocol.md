@@ -123,6 +123,10 @@ luci の `log_export?form=feedback_log` は、`build` の時点のログを古�
   `bandwidth_limit` は `enable`・`downstream_bandwidth`・`upstream_bandwidth` の 3 つがそろっていないと
   `attempt to compare nil with number` で拒まれる。拒まれた write は、同じ要求のほかの項目も反映しない。
 - luci の `wireless?form=beamforming`・`ieee80211r` の write は、今の値のまま書くと受け付けられる。
+- luci の `device?form=speedtest` の write は `{"type": "single", "is_auto": true}` でスピードテストを始める。read の
+  `status` は測定中に `down_test`・`up_test` になり、終わると `idle` に戻って `last_speed_test_time` が変わる。
+  params を付けないと、`error_code` 0 を返しながら測定を始めない (ファームウェアの `speed_test.lua` は、`type` と
+  `is_auto` のどちらかが無ければ始めず、その失敗を応答に出さない)。
 - luci の `wireless?form=wlan` の write は、guest の書き込みを HTTP 500 で落とす。
 - TMP の `wireless/mlo_network/write` は `mlo` の全項目 (read の `band_list` を除く) を送ると反映される。
   `{"mlo": {"band": [...]}}` のように一部だけを送ると受け付けるが、MLO が無効になり `band` が空になる。

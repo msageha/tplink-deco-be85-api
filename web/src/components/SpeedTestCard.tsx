@@ -43,7 +43,8 @@ function finishedAfter(result: SpeedTest, before: number | null | undefined): bo
  */
 async function runSpeedTest(before: number | null | undefined, signal: AbortSignal) {
   try {
-    await postLuciDeviceSpeedtestWrite({}, { signal });
+    // type と is_auto のどちらかが欠けると、ルーターは成功を返しながら測定を始めない。
+    await postLuciDeviceSpeedtestWrite({ params: { type: "single", is_auto: true } }, { signal });
   } catch (error) {
     if (!isOutcomeUnknown(error) || signal.aborted) {
       throw error;
