@@ -13,3 +13,7 @@ minimumReleaseAgeBehaviour = "minimumReleaseAgeBehaviour"
 UPnP = "UPnP"
 # Deco の WPS の状態 (wps/status/get) の項目名。ルーターが返す名前なので綴りを変えられない
 remaing_time = "remaing_time"
+
+[default.extend-words]
+# GitHub Actions の lint の名前。typos は arbiter の誤りと判定する
+arbitre = "arbitre"
