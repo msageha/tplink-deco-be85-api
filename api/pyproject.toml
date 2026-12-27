@@ -2,7 +2,7 @@
 name = "deco-be85-api"
 version = "0.1.0"
 description = "FastAPI wrapper around the TP-Link Deco BE85 local API"
-license = "GPL-3.0-or-later"
+license = "AGPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
   "fastapi>=0.140.13",
