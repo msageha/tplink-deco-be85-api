@@ -7,7 +7,7 @@ min_version = "2026.11.15"
 [tools]
 uv = "0.14.0"
 prek = "0.6.0"
-jactionlint = "v2.7.2"
+arbitre = "v3.0.0"
 dprint = "0.67.1"
 # secret (PASSWORD・TPLINK_EMAIL) を fnox.toml から復号して、mise run dev・run-image のアプリに渡す
 fnox = "v1.54.0"
