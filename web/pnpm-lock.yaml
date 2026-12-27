@@ -7,7 +7,7 @@ settings:
 overrides:
   css-what@<8.1.0: ^8.1.0
   css-select@<7.0.0: ^7.0.0
-  undici@>=7.0.0 <7.30.4: ^7.30.4
+  undici@>=7.0.0 <7.30.4: ^8.0.0
   js-yaml@>=4.0.0 <4.3.3: ^4.3.3
 
 importers:
