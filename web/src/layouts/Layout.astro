@@ -68,7 +68,7 @@ const links = pages.map((page) => ({ ...page, href: `${base}${page.path}` }));
         </nav>
       </div>
     </header>
-    <main class="mx-auto max-w-6xl px-safe pt-5 pb-28 sm:pb-10" id="main">
+    <main class="mx-auto max-w-6xl px-safe pt-5 pb-6" id="main">
       <h1 class="font-bold text-2xl">{title}</h1>
       <p class="muted mt-1 mb-4">{description}</p>
       {
@@ -80,6 +80,11 @@ const links = pages.map((page) => ({ ...page, href: `${base}${page.path}` }));
       }
       <slot />
     </main>
+    {/* 改変版の UI にも権利の表示を求める AGPL-3.0 の 5 条 d は、元の UI が 0 条の項目 (著作権・無保証・再配布の条件・全文の場所) を表示しているときだけ働く。 */}
+    <footer class="muted mx-auto max-w-6xl px-safe pb-28 text-sm sm:pb-10">
+      <p>© 2026 Mizuki Sango (msageha) · <a class="underline" href="https://github.com/msageha/tplink-deco-be85-api">ソースコード</a></p>
+      <p>無保証です。<a class="underline" href="https://github.com/msageha/tplink-deco-be85-api/blob/main/LICENSE">AGPL-3.0</a> の条件で再配布できます。</p>
+    </footer>
     <!-- スマホでは、親指の届く画面下部にページの切り替えを置く -->
     <nav
       aria-label="ページ"
