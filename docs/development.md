@@ -98,7 +98,7 @@ mise run lint                            # ruff check + ruff format --check + li
 mise run format-web                      # web/ の biome による整形
 mise run lint-web                        # web/ の astro check + biome check
 mise run test                            # coverage run -m pytest (並列) + report (オフライン。実機には触れません)
-mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の prek job のうち online の検査を除く部分)
+mise run pre-commit                      # pre-commit stage の hook を全追跡ファイルに対して実行する (CI の prek job と同じ検査)
 mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシークレットスキャン (CI の gitleaks / gitleaks job と同じ)
 ```
 
@@ -129,7 +129,7 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
   統一し、生成物の `uv.lock` / `mise.lock` / `pnpm-lock.yaml` を対象外にしています。誤検知は `typos.toml` の `[default.extend-words]`
   で単語ごとに、外部ツールの option 名のように綴りを変えられない識別子は `[default.extend-identifiers]` で識別子ごとに除外します。`[files] extend-exclude` でファイルごと外すのは、生成物のように中身を直せないファイルだけです。
 - [zizmor](https://docs.zizmor.sh/): workflow と `.pre-commit-config.yaml` のセキュリティ監査 (`zizmor` hook)。false positive になりうるものを含む全 finding と、
-  解析できない入力を失敗にします。hook は offline の audit だけを行い、GitHub API を使う online audit (impostor-commit 等) は CI の `prek` job が
+  解析できない入力を失敗にします。hook は offline の audit だけを行い、GitHub API を使う online audit (impostor-commit 等) は CI の `actions-lint` job が
   token を渡して実行します。手元で CI と同じ範囲を監査するには `ZIZMOR_GITHUB_TOKEN=$(gh auth token) mise exec zizmor -- zizmor --persona auditor --strict-collection .` を実行します。
 - [gitleaks](https://github.com/gitleaks/gitleaks): シークレットスキャン。pre-commit hook (`gitleaks` hook) が
   staged 差分を、CI の `gitleaks / gitleaks` job がコミット履歴全体を対象にします。
@@ -173,7 +173,8 @@ mise exec -- gitleaks git --redact -v .  # コミット履歴全体のシーク�
 
 `.github/workflows/ci.yaml` と `pr-title.yaml` は pull request で次の job を並列に実行します。job の `name` が required status check の名前になり、[msageha/.github](https://github.com/msageha/.github) の reusable workflow を呼ぶ job は `<呼び出し側の job の name> / <本体の job の name>` になります。
 
-- `prek`: `mise run pre-commit` で全ファイルに commit 時の hook (commit message と `no-commit-to-branch` を除く) を実行し、zizmor と arbitre を online の検査込みで実行します。`lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
+- `prek`: `mise run pre-commit` で全ファイルに commit 時の hook (commit message と `no-commit-to-branch` を除く) を実行します。`lint` hook は `uv run --locked` で動くため、`api/uv.lock` と `api/pyproject.toml` の不整合もここで失敗します。
+- `actions-lint / zizmor`・`actions-lint / arbitre`: zizmor と arbitre を online の検査込みで実行します (`reusable-actions-lint.yaml`)。
 - `gitleaks / gitleaks`: コミット履歴全体のシークレットスキャン (`reusable-gitleaks.yaml`)。
 - `pr-title / pr-title`: PR タイトルと、squash merge で付く ` (#<番号>)` を足したタイトルを、`.config/commitlint.config.mjs` の規則で検査します (`reusable-pr-title.yaml`)。
 - `verify`: `mise run test` でテストを実行します。
@@ -230,6 +231,8 @@ gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
       "strict_required_status_checks_policy": false,
       "required_status_checks": [
         {"context": "prek", "integration_id": 15368},
+        {"context": "actions-lint / zizmor", "integration_id": 15368},
+        {"context": "actions-lint / arbitre", "integration_id": 15368},
         {"context": "gitleaks / gitleaks", "integration_id": 15368},
         {"context": "pr-title / pr-title", "integration_id": 15368},
         {"context": "verify", "integration_id": 15368},
