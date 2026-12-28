@@ -206,13 +206,14 @@ gh api -X PATCH "repos/$REPO" --input - <<'JSON'
 }
 JSON
 
-# main を PR 必須・CI 必須・squash merge 限定・force push / 削除禁止・linear history にする
+# main を PR 必須・CI 必須・squash merge 限定・force push / 削除禁止・linear history にする。
+# リポジトリの管理者 (actor_id 5) は、PR の merge に限って条件を bypass できる
 gh api -X POST "repos/$REPO/rulesets" --input - <<'JSON'
 {
   "name": "Protect main",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
   "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
   "rules": [
     {"type": "deletion"},
