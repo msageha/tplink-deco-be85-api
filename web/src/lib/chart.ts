@@ -163,14 +163,14 @@ export function lineOf(
   return { path, isolated };
 }
 
-/** pointer (x 座標) に最も近い時刻の、times の中の位置。times が空なら null。 */
-export function nearestIndex(times: readonly number[], x: Scale, pointer: number): number | null {
+/** pointer (x 座標) に最も近い時刻。times が空なら null。 */
+export function nearestTime(times: readonly number[], x: Scale, pointer: number): number | null {
   let nearest: number | null = null;
   let distance = Number.POSITIVE_INFINITY;
-  for (const [index, time] of times.entries()) {
+  for (const time of times) {
     const current = Math.abs(project(x, time) - pointer);
     if (current < distance) {
-      nearest = index;
+      nearest = time;
       distance = current;
     }
   }
