@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { LoadView } from "@/components/LoadView";
+import { ProblemText } from "@/components/ProblemText";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { loadMloBands, updateMlo } from "@/lib/mlo";
@@ -37,6 +38,20 @@ export function MloBands({ mloEnabled }: { mloEnabled: boolean | null | undefine
 
   return (
     <div className="space-y-2">
+      {state.status === "ok" && state.refreshError !== null ? (
+        <div
+          className="flex flex-wrap items-center gap-3 text-amber-900 text-sm dark:text-amber-200"
+          role="alert"
+        >
+          <div>
+            使う帯域を読み直せませんでした。表示は前回の内容です。
+            <ProblemText problem={state.refreshError} />
+          </div>
+          <button className="button" onClick={reload} type="button">
+            もう一度読み込む
+          </button>
+        </div>
+      ) : null}
       <LoadView onRetry={reload} state={state}>
         {({ band, choices }) =>
           choices.length === 0 ? null : (

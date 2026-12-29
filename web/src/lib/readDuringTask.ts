@@ -13,7 +13,9 @@ export async function readDuringTask<T>(
   for (let failures = 1; ; failures += 1) {
     try {
       // biome-ignore lint/performance/noAwaitInLoops: 前の読み取りが失敗したときだけ読み直す
-      return await read();
+      const value = await read();
+      signal.throwIfAborted();
+      return value;
     } catch (error) {
       if (signal.aborted || failures >= FAILED_READS_TO_GIVE_UP) {
         throw error;

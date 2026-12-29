@@ -84,6 +84,10 @@ export function DnsDhcp() {
   const clients = useLoad(loadClients);
   const names =
     clients.state.status === "ok" ? deviceNames(clients.state.data) : new Map<string, string>();
+  function reloadAll() {
+    reload();
+    clients.reload();
+  }
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -93,16 +97,9 @@ export function DnsDhcp() {
             家の機器に配っている設定と、Deco が使っている DNS です。変更は Deco アプリで行います。
           </p>
         </div>
-        <RefreshStatus
-          autoRefresh={false}
-          onRefresh={() => {
-            reload();
-            clients.reload();
-          }}
-          states={[state, clients.state]}
-        />
+        <RefreshStatus autoRefresh={false} onRefresh={reloadAll} states={[state, clients.state]} />
       </div>
-      <LoadView onRetry={reload} state={state}>
+      <LoadView onRetry={reloadAll} state={state}>
         {({ dhcp, wanDns, encryptedDns }) => {
           const withName = (ip: string) => {
             const name = names.get(ip);
