@@ -17,6 +17,7 @@ from monitoring.models import (
     QueryRangeResponse,
 )
 
+_EPOCH = datetime.fromtimestamp(0, UTC)
 # 期間の長さによらず、グラフに描く点を 1 系列あたりこの数にする。
 _POINTS = 360
 # 各点はその時刻から遡る区間の平均で、区間は点の間隔と同じ長さにする。ただし、scrape の間隔を知らずに各区間が
@@ -48,15 +49,19 @@ class PrometheusClient:
 
     def history(self, span: HistoryRange) -> History:
         """
-        今から span だけ遡った期間の推移を読む。
+        直近の span の推移を読む。
+
+        点は、点の間隔の倍数の UNIX 時刻に置き、期間は今以前で最も新しい点で終わる。
 
         Raises:
             PrometheusConnectionError: Prometheus へ到達できない。
             PrometheusError: Prometheus がエラーを返した、または応答が推移の問い合わせの結果の形をしていない。
         """
-        end = datetime.now(UTC)
-        start = end - span.duration
         step = span.duration // _POINTS
+        # 今の時刻を端にすると、読むたびに全点の時刻と平均を取る区間がずれ、記録が同じでも値が変わる。
+        now = datetime.now(UTC)
+        end = now - (now - _EPOCH) % step
+        start = end - span.duration
         params = {
             "query": _history_query(max(step, _MIN_WINDOW)),
             "start": start.timestamp(),

@@ -5,7 +5,7 @@ import {
   formatTick,
   formatTime,
   lineOf,
-  nearestIndex,
+  nearestTime,
   project,
   type Scale,
   type TimedValue,
@@ -148,6 +148,7 @@ export function LineChart({
   formatValue,
 }: Props) {
   const { ref, width } = useWidth<HTMLDivElement>();
+  // 読み直して点が入れ替わっても同じ点を指すよう、times の中の位置ではなく時刻 (UNIX 時刻のミリ秒) で持つ。
   const [selected, setSelected] = useState<number | null>(null);
 
   const parsed: ParsedSeries[] = series.map(({ label, points }) => ({
@@ -179,7 +180,9 @@ export function LineChart({
     Math.floor((x.range[1] - x.range[0]) / TIME_TICK_SPACING),
   );
   const lastIndex = times.length - 1;
-  const index = selected === null ? lastIndex : Math.min(selected, lastIndex);
+  // 選んだ点が期間から外れて無くなれば、選んでいないときと同じ最新の点にする。
+  const selectedIndex = selected === null ? -1 : times.indexOf(selected);
+  const index = selectedIndex === -1 ? lastIndex : selectedIndex;
   const shownTime = times[index];
   const shownText =
     shownTime === undefined
@@ -229,7 +232,7 @@ export function LineChart({
                 {formatTick(tick, timeTicks.daily)}
               </text>
             ))}
-            {selected !== null && shownTime !== undefined && (
+            {selectedIndex !== -1 && shownTime !== undefined && (
               <line
                 className="stroke-slate-400 dark:stroke-slate-500"
                 x1={project(x, shownTime)}
@@ -299,13 +302,13 @@ export function LineChart({
               }[event.key];
               if (next !== undefined) {
                 event.preventDefault();
-                setSelected(Math.max(0, Math.min(lastIndex, next)));
+                setSelected(times[Math.max(0, Math.min(lastIndex, next))] ?? null);
               }
             }}
             onPointerLeave={() => setSelected(null)}
             onPointerMove={(event) =>
               setSelected(
-                nearestIndex(
+                nearestTime(
                   times,
                   x,
                   event.clientX - event.currentTarget.getBoundingClientRect().left,

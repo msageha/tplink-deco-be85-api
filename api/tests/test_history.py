@@ -1,7 +1,8 @@
 """
 GET /api/history: /api/metrics を scrape している Prometheus から、ネットワークの状態の推移を読む (README「推移」)。
 
-今から range だけ遡った期間を 360 点前後で返し、各点はその時刻までの点の間隔 (5 分未満なら 5 分) の平均にする。
+直近の range の推移を 360 点前後で返し、各点はその時刻までの点の間隔 (5 分未満なら 5 分) の平均にする。
+点は間隔の倍数の UNIX 時刻に置き、期間は今以前で最も新しい点で終わる。
 各メトリクスは名前で探し、job やラベルによらず 1 本にまとめる (同じ時刻に複数あれば大きい方)。
 Prometheus に値の無い時刻は点を含まない。Prometheus の失敗は 502 / 504 にする (README「エラー」)。
 """
@@ -52,8 +53,6 @@ _RANGES = {
 _POINTS = 360
 _MIN_WINDOW_SECONDS = 300
 _SCRAPE_LABELS = {"job": "deco", "instance": "192.168.1.10:8000"}
-# Prometheus は時刻をミリ秒に丸めて評価するので、点は期間の端からこれだけはみ出しうる。
-_TIME_PRECISION = timedelta(milliseconds=1)
 
 type Samples = list[tuple[float, float]]
 
@@ -61,10 +60,14 @@ type Samples = list[tuple[float, float]]
 def _scrapes(
     value_of: Callable[[int], float], *, every: timedelta, span: timedelta
 ) -> Samples:
-    """今から span と最大の点の間隔 (2 時間) より前から、少し先まで、every ごとに記録した sample (値は value_of(番号))。"""
+    """
+    今から span と 4 時間より前から、少し先まで、every ごとに記録した sample (値は value_of(番号))。
+
+    4 時間は、期間の終わりが今より前になる分と、最初の点が平均を取る区間の、それぞれ最大の 2 時間の合計。
+    """
     interval = every.total_seconds()
     now = time.time()
-    first = now - (span + timedelta(hours=3)).total_seconds()
+    first = now - (span + timedelta(hours=5)).total_seconds()
     count = int((now + 60 - first) // interval) + 1
     return [(first + index * interval, value_of(index)) for index in range(count)]
 
@@ -99,16 +102,15 @@ def _window(history: dict[str, Any]) -> float:
 def _assert_evenly_covers(
     history: dict[str, Any], *, points: Sequence[dict[str, Any]]
 ) -> None:
-    """期間の全体に、点が 360 点前後、step_seconds の間隔で途切れずに並ぶこと。"""
-    start = datetime.fromisoformat(history["start"])
-    end = datetime.fromisoformat(history["end"])
-    assert abs(len(points) - _POINTS) <= 1
-    assert start - _TIME_PRECISION <= datetime.fromisoformat(points[0]["time"])
-    assert datetime.fromisoformat(points[-1]["time"]) <= end + _TIME_PRECISION
-    for before, after in itertools.pairwise(points):
-        assert _time(after) - _time(before) == pytest.approx(
-            history["step_seconds"], abs=1e-3
-        )
+    """期間の全体に、点が 360 点前後、step_seconds の倍数の UNIX 時刻に途切れずに並び、最後の点で期間が終わること。"""
+    step = history["step_seconds"]
+    times = [_time(point) for point in points]
+    assert abs(len(times) - _POINTS) <= 1
+    assert datetime.fromisoformat(history["start"]).timestamp() <= times[0]
+    assert times[-1] == datetime.fromisoformat(history["end"]).timestamp()
+    assert times[-1] % step == 0
+    for before, after in itertools.pairwise(times):
+        assert after - before == step
 
 
 def test_history_without_prometheus_url_is_404(stack: Stack) -> None:
@@ -123,7 +125,7 @@ def test_history_without_prometheus_url_is_404(stack: Stack) -> None:
 def test_history_point_is_average_until_its_time(
     *, history_stack: HistoryStack, span: str
 ) -> None:
-    """今から range だけ遡った期間の各点は、その時刻までの点の間隔 (5 分未満なら 5 分) の sample の平均。"""
+    """直近の range の各点は、その時刻までの点の間隔 (5 分未満なら 5 分) の sample の平均。"""
     history_stack.prometheus.reset()
     # 毎分増える値にし、平均を取る区間の長さや位置が違えば値も違うようにする。
     samples = _scrapes(float, every=timedelta(minutes=1), span=_RANGES[span])
@@ -137,8 +139,10 @@ def test_history_point_is_average_until_its_time(
 
     start = datetime.fromisoformat(history["start"])
     end = datetime.fromisoformat(history["end"])
-    assert requested <= end <= responded
+    step = timedelta(seconds=history["step_seconds"])
+    assert requested - step < end <= responded
     assert end - start == _RANGES[span]
+    assert step == _RANGES[span] / _POINTS
     points = history["down_kbps"]
     _assert_evenly_covers(history, points=points)
     for point in points:

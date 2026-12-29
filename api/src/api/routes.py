@@ -296,7 +296,7 @@ async def history(
     prometheus: Prometheus,
     *,
     span: Annotated[
-        HistoryRange, Query(alias="range", description="今から遡る期間")
+        HistoryRange, Query(alias="range", description="推移を読む直近の期間の長さ")
     ] = HistoryRange.HOURS_24,
 ) -> History:
     """/api/metrics を scrape している Prometheus から、ネットワークの状態の推移を読む。"""
