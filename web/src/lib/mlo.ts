@@ -1,4 +1,8 @@
-import { postAppWirelessMloNetworkRead, postAppWirelessMloNetworkWrite } from "@/api/generated";
+import {
+  postAppWirelessMloNetworkRead,
+  postAppWirelessMloNetworkWrite,
+  type WifiNetworkConfig,
+} from "@/api/generated";
 import { encodeBase64Text } from "@/lib/base64";
 import { readBeforeWrite } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
@@ -6,8 +10,8 @@ import { isRecord } from "@/lib/record";
 // このページから送る MLO の変更の順番 (前の変更が終わってから、次の変更の読み取りを始める)。
 let queue: Promise<unknown> = Promise.resolve();
 
-async function readMlo(signal?: AbortSignal): Promise<Record<string, unknown>> {
-  const result = await postAppWirelessMloNetworkRead({}, signal === undefined ? {} : { signal });
+async function readMlo(): Promise<Record<string, unknown>> {
+  const result = await postAppWirelessMloNetworkRead({});
   const mlo = isRecord(result) ? result["mlo"] : undefined;
   if (!isRecord(mlo)) {
     throw new Error("MLO setting has no mlo");
@@ -38,7 +42,7 @@ export interface MloBands {
  */
 export function updateMlo(patch: MloPatch): Promise<unknown> {
   const run = queue.then(async () => {
-    const { band_list: _, ...current } = await readBeforeWrite(() => readMlo());
+    const { band_list: _, ...current } = await readBeforeWrite(readMlo);
     const { ssid, password, ...rest } = patch;
     return postAppWirelessMloNetworkWrite({
       params: {
@@ -59,8 +63,8 @@ export function updateMlo(patch: MloPatch): Promise<unknown> {
   return run;
 }
 
-export async function loadMloBands(signal: AbortSignal): Promise<MloBands> {
-  const mlo = await readMlo(signal);
+/** GET /api/wireless の MLO の設定から、使う帯域の組み合わせを読む */
+export function mloBands(mlo: WifiNetworkConfig): MloBands {
   const isBands = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === "string");
   const choices = mlo["band_list"];

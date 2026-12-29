@@ -5,8 +5,8 @@ import { ProblemText } from "@/components/ProblemText";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
 import { describeProblem, isOutcomeUnknown, type Problem, readBeforeWrite } from "@/lib/errors";
+import { pollTask } from "@/lib/pollTask";
 import { isRecord } from "@/lib/record";
-import { wait } from "@/lib/wait";
 
 const POLL_INTERVAL_MS = 3000;
 // ルーターが WPS の接続を受け付ける時間 (wps/status/get の scanning_time)。
@@ -67,10 +67,10 @@ async function startWps(signal: AbortSignal): Promise<unknown> {
 
 /** 受付が終わるまで残りの時間を onChange に渡し、終わったら機器がつながったかを渡す */
 async function watchWps(onChange: (session: Session) => void, signal: AbortSignal) {
-  while (true) {
-    // biome-ignore lint/performance/noAwaitInLoops: 受付が終わるまで、間を空けて順に読み直す
-    await wait(POLL_INTERVAL_MS, signal);
-    const current = await readWps(signal);
+  for await (const current of pollTask(() => readWps(signal), {
+    intervalMs: POLL_INTERVAL_MS,
+    signal,
+  })) {
     const scanning = current.filter((node) => node.state === "scanning");
     if (scanning.length === 0) {
       onChange({ status: "done", accessed: current.some((node) => node.accessed) });
@@ -134,9 +134,14 @@ async function beginWps(onChange: (session: Session) => void, signal: AbortSigna
 export function WpsCard() {
   const [session, setSession] = useState<Session>({ status: "idle" });
   const { request, result, dialog } = useConfirmedWrite();
-  // ページを離れたら、受付の状態の読み取りをやめる (ルーター側の受付は時間で終わる)。
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  // 受付は画面を閉じても続き、Deco アプリからも始められるので、開いたときに受付中なら見守る。
+  // ページを離れたら、受付の状態の読み取りをやめる (ルーター側の受付は時間で終わる)。
+  useEffect(() => {
+    controller.current = new AbortController();
+    followIfScanning(setSession, controller.current.signal);
+    return () => controller.current?.abort();
+  }, []);
 
   function start() {
     request({
@@ -146,6 +151,7 @@ export function WpsCard() {
       confirmLabel: "受付を始める",
       destructive: false,
       send: () => {
+        controller.current?.abort();
         const current = new AbortController();
         controller.current = current;
         return beginWps(setSession, current.signal);
@@ -173,9 +179,7 @@ export function WpsCard() {
       </div>
       <div aria-live="polite" className="text-sm">
         {session.status === "scanning" ? (
-          <p>
-            受付中です (あと {session.remaining} 秒)。つなぎたい機器の WPS ボタンを押してください。
-          </p>
+          <p>受付中です。つなぎたい機器の WPS ボタンを押してください。</p>
         ) : null}
         {session.status === "done" ? (
           <p>
@@ -185,6 +189,10 @@ export function WpsCard() {
           </p>
         ) : null}
       </div>
+      {/* 残りの秒数は数秒ごとに変わるので、読み上げが続かないよう live region の外に出す */}
+      {session.status === "scanning" ? (
+        <p className="muted text-sm tabular-nums">あと {session.remaining} 秒</p>
+      ) : null}
       <WriteResultMessage result={result} successMessage="受付を始めました" />
       {session.status === "failed" ? (
         <div className="text-red-800 text-sm dark:text-red-200" role="alert">

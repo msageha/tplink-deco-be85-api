@@ -1,8 +1,6 @@
-import { LoadView } from "@/components/LoadView";
-import { useConfirmedWrite } from "@/components/useConfirmedWrite";
-import { WriteResultMessage } from "@/components/WriteResultMessage";
-import { loadMloBands, updateMlo } from "@/lib/mlo";
-import { useLoad } from "@/lib/useLoad";
+import type { WifiNetworkConfig } from "@/api/generated";
+import type { Write } from "@/components/useConfirmedWrite";
+import { mloBands, updateMlo } from "@/lib/mlo";
 
 // ルーターが MLO の帯域に使う名前を、画面の表記にする。ほかの値はそのまま出す。
 const BAND_NAMES: Record<string, string> = { band2: "2.4 GHz", band5: "5 GHz", band6: "6 GHz" };
@@ -12,14 +10,22 @@ function bandsLabel(bands: string[]): string {
 }
 
 /** MLO の Wi-Fi が同時に使う帯域の組み合わせを選ぶ */
-export function MloBands() {
-  const { state, reload } = useLoad(loadMloBands);
-  const { request, result, dialog } = useConfirmedWrite(reload);
+export function MloBands({
+  current,
+  onWrite,
+}: {
+  current: WifiNetworkConfig;
+  onWrite: (write: Write) => void;
+}) {
+  const { band, choices } = mloBands(current);
+  if (choices.length === 0) {
+    return null;
+  }
 
-  function choose(bands: string[], current: string[]) {
-    request({
+  function choose(bands: string[]) {
+    onWrite({
       title: "MLO で使う帯域を変える",
-      description: `MLO の Wi-Fi が同時に使う帯域を、${bandsLabel(current)} から ${bandsLabel(bands)} に変えます。MLO の Wi-Fi につないでいる機器は一度切れます。`,
+      description: `MLO の Wi-Fi が同時に使う帯域を、${bandsLabel(band)} から ${bandsLabel(bands)} に変えます。MLO の Wi-Fi につないでいる機器は一度切れます。`,
       confirmLabel: "変える",
       destructive: false,
       send: () => updateMlo({ band: bands }),
@@ -27,40 +33,28 @@ export function MloBands() {
   }
 
   return (
-    <div className="space-y-2">
-      <LoadView onRetry={reload} state={state}>
-        {({ band, choices }) =>
-          choices.length === 0 ? null : (
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              使う帯域
-              <select
-                className="field"
-                onChange={(event) => {
-                  const chosen = choices.find((choice) => choice.join(",") === event.target.value);
-                  if (chosen !== undefined) {
-                    choose(chosen, band);
-                  }
-                }}
-                value={band.join(",")}
-              >
-                {/* 今の組み合わせが選択肢に無いとき (MLO が無効で空のときなど) も、今の値を出す */}
-                {choices.some((choice) => choice.join(",") === band.join(",")) ? null : (
-                  <option value={band.join(",")}>
-                    {band.length === 0 ? "なし" : bandsLabel(band)}
-                  </option>
-                )}
-                {choices.map((choice) => (
-                  <option key={choice.join(",")} value={choice.join(",")}>
-                    {bandsLabel(choice)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )
-        }
-      </LoadView>
-      <WriteResultMessage result={result} successMessage="設定しました" />
-      {dialog}
-    </div>
+    <label className="flex flex-wrap items-center gap-2 text-sm">
+      使う帯域
+      <select
+        className="field"
+        onChange={(event) => {
+          const chosen = choices.find((choice) => choice.join(",") === event.target.value);
+          if (chosen !== undefined) {
+            choose(chosen);
+          }
+        }}
+        value={band.join(",")}
+      >
+        {/* 今の組み合わせが選択肢に無いとき (MLO が無効で空のときなど) も、今の値を出す */}
+        {choices.some((choice) => choice.join(",") === band.join(",")) ? null : (
+          <option value={band.join(",")}>{band.length === 0 ? "なし" : bandsLabel(band)}</option>
+        )}
+        {choices.map((choice) => (
+          <option key={choice.join(",")} value={choice.join(",")}>
+            {bandsLabel(choice)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

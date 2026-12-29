@@ -2,7 +2,7 @@ import { errorMessage } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 
 // パスワード・鍵らしい項目の名前。画面では値を伏せ、押したときだけ見せる (画面を人に見せているときに出さないため)。
-const SECRET_NAME = /password|passwd|psk|secret|token/iu;
+const SECRET_NAME = /password|passwd|pwd|psk|secret|token|(?:private|preshared)_?key/iu;
 
 function hasNonFiniteNumber(value: unknown): boolean {
   if (typeof value === "number") {
@@ -211,16 +211,18 @@ export function unappliedChanges(changes: readonly ValueChange[], reread: unknow
   return changes.filter(({ path, after }) => !sameValue(valueAt(reread, path), after));
 }
 
-/** 表の 1 セルや 1 行に収まる短い表記 */
+/** 伏せた値の表示 */
+export const MASK = "••••••••";
+
+/** 表の 1 セルや 1 行に収まる短い表記。object と配列は JSON にし、中のパスワード・鍵らしい項目は伏せる */
 export function formatValue(value: unknown): string {
   if (typeof value === "string") {
     return value;
   }
-  return value === undefined ? "(なし)" : JSON.stringify(value);
+  return value === undefined
+    ? "(なし)"
+    : JSON.stringify(value, (key, item: unknown) => (isSecretName(key) ? MASK : item));
 }
-
-/** 伏せた値の表示 */
-export const MASK = "••••••••";
 
 /** パスワード・鍵らしい項目の名前か */
 export function isSecretName(name: string | undefined): boolean {

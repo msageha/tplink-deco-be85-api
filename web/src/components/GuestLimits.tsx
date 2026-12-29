@@ -1,10 +1,12 @@
 import { type SubmitEvent, useId, useState } from "react";
 
-import { postWirelessConfig, type WifiBand } from "@/api/generated";
-import { LoadView } from "@/components/LoadView";
-import { RefreshStatus } from "@/components/RefreshStatus";
-import { useConfirmedWrite } from "@/components/useConfirmedWrite";
-import { WriteResultMessage } from "@/components/WriteResultMessage";
+import {
+  getWireless,
+  postWirelessConfig,
+  type WifiBand,
+  type WirelessConfig,
+} from "@/api/generated";
+import type { Write } from "@/components/useConfirmedWrite";
 import { isOutcomeUnknown, readBeforeWrite, settingChangedError } from "@/lib/errors";
 import {
   type BandLimits,
@@ -15,13 +17,11 @@ import {
   durationLabel,
   type GuestLimitSetting,
   type GuestLimitTarget,
-  loadGuestLimits,
+  guestLimits,
   mbps,
   parseLimit,
-  sameLimits,
-  UNLIMITED,
+  settingsKey,
 } from "@/lib/guestLimits";
-import { useLoad } from "@/lib/useLoad";
 import { BAND_LABELS } from "@/lib/wifi";
 
 const MS_PER_SECOND = 1000;
@@ -149,9 +149,19 @@ function GuestLimitsForm({
 }
 
 /** ゲスト Wi-Fi を使わせる期間・家の機器との遮断・速さの上限 */
-export function GuestLimits() {
-  const { state, reload } = useLoad(loadGuestLimits);
-  const { request, result, dialog } = useConfirmedWrite(reload);
+export function GuestLimits({
+  wlan,
+  updatedAt,
+  onWrite,
+  reload,
+}: {
+  wlan: WirelessConfig;
+  /** wlan を読んだ時刻 */
+  updatedAt: Date;
+  onWrite: (write: Write) => void;
+  reload: () => void;
+}) {
+  const bands = guestLimits(wlan);
   // 帯域ごとに送る途中で失敗したときの、反映した帯域と失敗した帯域。
   // unknown は、失敗した帯域に反映されたかが分からない (応答が届かなかったなど) か。
   const [partial, setPartial] = useState<{
@@ -160,10 +170,10 @@ export function GuestLimits() {
     unknown: boolean;
   } | null>(null);
 
-  function save(bands: BandLimits[], target: GuestLimitTarget) {
+  function save(target: GuestLimitTarget) {
     const bandNames = bands.map(({ band }) => BAND_LABELS[band]).join("・");
     setPartial(null);
-    request({
+    onWrite({
       title: "ゲスト Wi-Fi の使わせ方を変える",
       description: `ゲスト Wi-Fi (${bandNames}) を、${describeTarget(target)}にします。ゲスト Wi-Fi につないでいる機器は一度切れます。`,
       confirmLabel: "変える",
@@ -171,7 +181,8 @@ export function GuestLimits() {
       // 入力し直していない上限は画面に出していた値で送るので、送る直前に読み直し、ほかで変わっていたら送らずに読み直させる。
       // 帯域ごとに順に送る。途中で失敗したら、反映した帯域を知らせて読み直す (失敗は、確認のダイアログの結果でも知らせる)。
       send: async () => {
-        if (!sameLimits(await readBeforeWrite(() => loadGuestLimits()), bands)) {
+        const current = guestLimits(await readBeforeWrite(() => getWireless()));
+        if (settingsKey(current) !== settingsKey(bands)) {
           reload();
           throw settingChangedError("guest Wi-Fi limits");
         }
@@ -198,17 +209,30 @@ export function GuestLimits() {
     });
   }
 
+  const [first] = bands;
+  if (first === undefined) {
+    return null;
+  }
+  // 残りの時間ではなく止まる時刻で出す (読み取った時点の残りの時間は、画面を開いている間に古くなるため)。
+  // 帯域ごとに有効にした時刻が違うと止まる時刻も違うので、同じ時刻の帯域だけをまとめる。
+  const stops = new Map<string, string[]>();
+  for (const { band, limits } of bands) {
+    if (limits.remaining !== null) {
+      const time = new Date(updatedAt.getTime() + limits.remaining * MS_PER_SECOND).toLocaleString(
+        "ja-JP",
+        { dateStyle: "short", timeStyle: "short" },
+      );
+      stops.set(time, [...(stops.get(time) ?? []), BAND_LABELS[band]]);
+    }
+  }
   return (
     <section className="card space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="card-title">ゲスト Wi-Fi の使わせ方</h2>
-          <p className="muted text-sm">
-            来客に使わせる期間と、家の機器との遮断、速さの上限を決めます。6 GHz のゲスト Wi-Fi
-            は対象外です。
-          </p>
-        </div>
-        <RefreshStatus autoRefresh={false} onRefresh={reload} states={[state]} />
+      <div>
+        <h2 className="card-title">ゲスト Wi-Fi の使わせ方</h2>
+        <p className="muted text-sm">
+          来客に使わせる期間と、家の機器との遮断、速さの上限を決めます。6 GHz のゲスト Wi-Fi
+          は対象外です。
+        </p>
       </div>
       {partial === null ? null : (
         <p className="text-amber-900 text-sm dark:text-amber-200" role="alert">
@@ -218,45 +242,24 @@ export function GuestLimits() {
           。下の今の値を確かめて、必要なら保存し直してください。
         </p>
       )}
-      <LoadView onRetry={reload} state={state}>
-        {(bands) => {
-          const [first] = bands;
-          if (first === undefined) {
-            return <p className="muted text-sm">ゲスト Wi-Fi の設定がありません。</p>;
-          }
-          const { limits } = first;
-          // 残りの時間ではなく止まる時刻で出す (読み取った時点の残りの時間は、画面を開いている間に古くなるため)。
-          const stopsAt =
-            limits.remaining === null || limits.duration === UNLIMITED || state.status !== "ok"
-              ? null
-              : new Date(state.updatedAt.getTime() + limits.remaining * MS_PER_SECOND);
-          return (
-            <div className="space-y-3">
-              {stopsAt === null ? null : (
-                <p className="text-sm">
-                  {stopsAt.toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" })}{" "}
-                  ごろに、ゲスト Wi-Fi が止まります。
-                </p>
-              )}
-              {differs(bands, limits) ? (
-                <p className="text-amber-900 text-sm dark:text-amber-200">
-                  帯域によって設定が違います。下は {BAND_LABELS[first.band]}{" "}
-                  の値です。保存すると、期間・遮断・上限を付けるかは、すべての帯域でこの値にそろえます。上限の値は、入力し直したときだけ、すべての帯域をその値にします。
-                </p>
-              ) : null}
-              <GuestLimitsForm
-                bands={bands}
-                initial={limits}
-                // 読み直したら、入力を読み直した値から作り直す (保存の後は、ルーターが受け付けた値を出す)。
-                key={state.status === "ok" ? state.updatedAt.getTime() : 0}
-                onSave={(target) => save(bands, target)}
-              />
-            </div>
-          );
-        }}
-      </LoadView>
-      <WriteResultMessage result={result} successMessage="設定しました" />
-      {dialog}
+      {[...stops].map(([time, labels]) => (
+        <p className="text-sm" key={time}>
+          {labels.join("・")} のゲスト Wi-Fi は、{time} ごろに止まります。
+        </p>
+      ))}
+      {differs(bands, first.limits) ? (
+        <p className="text-amber-900 text-sm dark:text-amber-200">
+          帯域によって設定が違います。下は {BAND_LABELS[first.band]}{" "}
+          の値です。保存すると、期間・遮断・上限を付けるかは、すべての帯域でこの値にそろえます。上限の値は、入力し直したときだけ、すべての帯域をその値にします。
+        </p>
+      ) : null}
+      <GuestLimitsForm
+        bands={bands}
+        initial={first.limits}
+        // 今の値が変わったら、入力を今の値から作り直す。値が同じ読み直し (自動更新など) では、編集中の入力を残す。
+        key={settingsKey(bands)}
+        onSave={save}
+      />
     </section>
   );
 }

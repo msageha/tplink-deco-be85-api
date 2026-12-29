@@ -1,30 +1,36 @@
-import { postAppWirelessWlanRead, type WifiBand, type WirelessSettings } from "@/api/generated";
+import {
+  WifiBand,
+  type WifiNetworkConfig,
+  type WirelessConfig,
+  type WirelessSettings,
+} from "@/api/generated";
 import { isRecord } from "@/lib/record";
 
 const SECONDS_PER_MINUTE = 60;
 // 帯域の上限の単位。Deco アプリは 1 Mbps を 1024 として kbps で持つ。
 const KBPS_PER_MBPS = 1024;
-const BANDS: WifiBand[] = ["band2_4", "band5_1", "band6"];
 
 function numberValue(value: unknown): number | null {
   const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : null;
 }
 
-function toLimits(guest: Record<string, unknown>): GuestLimitSetting {
+function toLimits(guest: WifiNetworkConfig): GuestLimitSetting {
   const limit = isRecord(guest["bandwidth_limit"]) ? guest["bandwidth_limit"] : {};
+  const duration = numberValue(guest["access_duration"]) ?? UNLIMITED;
   const remaining = numberValue(guest["remain_time"]);
+  const expires = guest.enable === true && duration !== UNLIMITED;
   return {
-    duration: numberValue(guest["access_duration"]) ?? UNLIMITED,
-    remaining: remaining !== null && remaining >= 0 ? remaining : null,
-    isolation: guest["host_isolation"] === true,
+    duration,
+    remaining: expires && remaining !== null && remaining >= 0 ? remaining : null,
+    isolation: guest.host_isolation === true,
     limitEnabled: limit["enable"] === true,
     downstream: numberValue(limit["downstream_bandwidth"]) ?? 0,
     upstream: numberValue(limit["upstream_bandwidth"]) ?? 0,
   };
 }
 
-export const UNLIMITED = -1;
+const UNLIMITED = -1;
 // Deco アプリが選ばせる期間 (秒)。
 export const DURATIONS: { seconds: number; label: string }[] = [
   { seconds: 3600, label: "1 時間" },
@@ -37,7 +43,7 @@ export const DURATIONS: { seconds: number; label: string }[] = [
 export interface GuestLimitSetting {
   /** 有効にしておく期間 (秒)。-1 は無期限 */
   duration: number;
-  /** 期間の残り (秒)。無期限か、ルーターが返さなければ null */
+  /** 期間の残り (秒)。無期限か、ゲスト Wi-Fi が無効か、ルーターが返さなければ null */
   remaining: number | null;
   isolation: boolean;
   limitEnabled: boolean;
@@ -61,17 +67,10 @@ export interface BandLimits {
 }
 
 /** ゲストを別扱いしない (ほかの帯域とまとめて切り替える) 帯域ごとの、ゲストの使わせ方 */
-export async function loadGuestLimits(signal?: AbortSignal): Promise<BandLimits[]> {
-  const wlan = await postAppWirelessWlanRead({}, signal === undefined ? {} : { signal });
-  if (!isRecord(wlan)) {
-    throw new Error("Wi-Fi setting is not an object");
-  }
-  return BANDS.flatMap((band) => {
-    const config = wlan[band];
-    const guest = isRecord(config) ? config["guest"] : undefined;
-    return isRecord(guest) && guest["is_separate"] !== true
-      ? [{ band, limits: toLimits(guest) }]
-      : [];
+export function guestLimits(wlan: WirelessConfig): BandLimits[] {
+  return Object.values(WifiBand).flatMap((band) => {
+    const guest = wlan[band]?.guest;
+    return guest && guest["is_separate"] !== true ? [{ band, limits: toLimits(guest) }] : [];
   });
 }
 
@@ -159,13 +158,9 @@ export function differs(bands: BandLimits[], first: GuestLimitSetting): boolean 
   );
 }
 
-/** 2 回読んだ帯域ごとの設定が同じか。期間の残りは時間で減るので比べない */
-export function sameLimits(left: BandLimits[], right: BandLimits[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every((item, index) => {
-      const other = right[index];
-      return other !== undefined && other.band === item.band && !differs([other], item.limits);
-    })
+/** 帯域ごとの設定を表す文字列。同じ設定なら同じになる。期間の残りは時間で減るので含めない */
+export function settingsKey(bands: BandLimits[]): string {
+  return JSON.stringify(
+    bands.map(({ band, limits: { remaining: _, ...settings } }) => ({ band, settings })),
   );
 }

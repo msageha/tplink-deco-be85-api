@@ -60,7 +60,7 @@ export function WifiNetworkSettings({
 }) {
   // 編集を始めた時点の値。変更した項目はこれと比べて決める (自動更新で current が変わっても、触っていない項目を書かない)。
   const [editBase, setEditBase] = useState<EditableSettings | null>(null);
-  const { hidden, ssid, encryption } = readNetwork(current);
+  const { hidden, ssid, encryption, open } = readNetwork(current);
   const editButton = useRef<HTMLButtonElement>(null);
   const ssidInput = useRef<HTMLInputElement>(null);
 
@@ -76,6 +76,7 @@ export function WifiNetworkSettings({
   }
   const label = `${BAND_LABELS[band]} の${NETWORK_LABELS[network]} Wi-Fi`;
   const idPrefix = `${band}-${network}`;
+  const editLabel = open ? "名前を変更" : "名前・パスワードを変更";
 
   function toggle(currentlyEnabled: boolean) {
     const action = currentlyEnabled ? "無効" : "有効";
@@ -145,13 +146,13 @@ export function WifiNetworkSettings({
     >
       {editBase === null ? (
         <button
-          aria-label={`${label} の名前・パスワードを変更`}
+          aria-label={`${label} の${editLabel}`}
           className="button w-full sm:w-auto"
           onClick={openEdit}
           ref={editButton}
           type="button"
         >
-          名前・パスワードを変更
+          {editLabel}
         </button>
       ) : (
         <form
@@ -177,20 +178,25 @@ export function WifiNetworkSettings({
               required={true}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${idPrefix}-password`}>新しいパスワード</label>
-            <input
-              autoComplete="new-password"
-              className="field"
-              id={`${idPrefix}-password`}
-              // WPA のパスワードは 8〜63 文字。
-              maxLength={63}
-              minLength={8}
-              name="password"
-              placeholder="変えないときは空のまま (8〜63 文字)"
-              type="password"
-            />
-          </div>
+          {/* 暗号化方式は変えないので、パスワードを使わない Wi-Fi (OWE・なし) はパスワードを書き込んでも守られない。
+              守られたと誤解させないよう、欄を出さない。 */}
+          {open ? null : (
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`${idPrefix}-password`}>新しいパスワード</label>
+              <input
+                autoComplete="new-password"
+                className="field"
+                id={`${idPrefix}-password`}
+                name="password"
+                // WPA のパスワードは、ASCII の印字可能文字で 8〜63 文字。maxLength は、長い値を貼り付けたときに黙って切り詰める
+                // (64 桁の PSK が別のパスワードになる) ので使わない。
+                pattern="[ -~]{8,63}"
+                placeholder="変えないときは空のまま (半角 8〜63 文字)"
+                title="半角の英数字と記号で 8〜63 文字にしてください"
+                type="password"
+              />
+            </div>
+          )}
           <label className="flex min-h-11 items-center gap-2 pointer-fine:min-h-9">
             <input
               className="h-5 w-5 accent-sky-600"
