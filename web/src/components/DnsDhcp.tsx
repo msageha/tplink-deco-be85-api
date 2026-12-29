@@ -93,7 +93,14 @@ export function DnsDhcp() {
             家の機器に配っている設定と、Deco が使っている DNS です。変更は Deco アプリで行います。
           </p>
         </div>
-        <RefreshStatus autoRefresh={false} onRefresh={reload} states={[state]} />
+        <RefreshStatus
+          autoRefresh={false}
+          onRefresh={() => {
+            reload();
+            clients.reload();
+          }}
+          states={[state, clients.state]}
+        />
       </div>
       <LoadView onRetry={reload} state={state}>
         {({ dhcp, wanDns, encryptedDns }) => {

@@ -2,7 +2,7 @@ import { errorMessage } from "@/lib/errors";
 import { isRecord } from "@/lib/record";
 
 // パスワード・鍵らしい項目の名前。画面では値を伏せ、押したときだけ見せる (画面を人に見せているときに出さないため)。
-const SECRET_NAME = /password|passwd|psk|secret|token/iu;
+const SECRET_NAME = /password|passwd|pwd|psk|secret|token|(?:private|preshared)_?key/iu;
 
 function hasNonFiniteNumber(value: unknown): boolean {
   if (typeof value === "number") {

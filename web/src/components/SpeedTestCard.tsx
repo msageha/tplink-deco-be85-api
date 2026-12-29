@@ -5,6 +5,7 @@ import { LoadView } from "@/components/LoadView";
 import { ProblemText } from "@/components/ProblemText";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { describeProblem, isOutcomeUnknown, type Problem } from "@/lib/errors";
+import { readDuringTask } from "@/lib/readDuringTask";
 import { useLoad } from "@/lib/useLoad";
 import { wait } from "@/lib/wait";
 
@@ -14,8 +15,7 @@ const MS_PER_SECOND = 1000;
 const POLL_INTERVAL_MS = 5000;
 const GIVE_UP_MS = 300_000;
 
-type Run =
-  { status: "idle" } | { status: "running" } | { status: "failed"; problem: Problem | null };
+type Run = { status: "idle" } | { status: "running" } | { status: "failed"; problem: Problem };
 
 function loadSpeedTest(signal: AbortSignal) {
   return getDeviceSpeedtest({ signal });
@@ -56,7 +56,10 @@ async function runSpeedTest(signal: AbortSignal) {
     // 前の結果を見て次に読むかを決めるので、順に待って読む。
     // biome-ignore lint/performance/noAwaitInLoops: 上のとおり、読み直しを並べて送らない
     await wait(POLL_INTERVAL_MS, signal);
-    const result = await getDeviceSpeedtest({ signal });
+    const result = await readDuringTask(() => getDeviceSpeedtest({ signal }), {
+      intervalMs: POLL_INTERVAL_MS,
+      signal,
+    });
     if (result.status === "fail") {
       throw new Error("the router reported the speed test as failed");
     }
@@ -145,7 +148,7 @@ export function SpeedTestCard() {
       {run.status === "failed" ? (
         <div className="text-red-800 text-sm dark:text-red-200" role="alert">
           <p className="font-semibold">測定できませんでした。</p>
-          {run.problem === null ? null : <ProblemText problem={run.problem} />}
+          <ProblemText problem={run.problem} />
         </div>
       ) : null}
       <LoadView onRetry={reload} state={state}>

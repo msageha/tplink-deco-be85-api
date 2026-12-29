@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { LoadView } from "@/components/LoadView";
 import { useConfirmedWrite } from "@/components/useConfirmedWrite";
 import { WriteResultMessage } from "@/components/WriteResultMessage";
@@ -11,9 +13,16 @@ function bandsLabel(bands: string[]): string {
   return bands.map((band) => BAND_NAMES[band] ?? band).join(" + ");
 }
 
-/** MLO の Wi-Fi が同時に使う帯域の組み合わせを選ぶ */
-export function MloBands() {
+/** MLO の Wi-Fi が同時に使う帯域の組み合わせを選ぶ。帯域は MLO の有効・無効で変わるので、`mloEnabled` が変わったら読み直す */
+export function MloBands({ mloEnabled }: { mloEnabled: boolean | null | undefined }) {
   const { state, reload } = useLoad(loadMloBands);
+  const loadedFor = useRef(mloEnabled);
+  useEffect(() => {
+    if (loadedFor.current !== mloEnabled) {
+      loadedFor.current = mloEnabled;
+      reload();
+    }
+  }, [mloEnabled, reload]);
   const { request, result, dialog } = useConfirmedWrite(reload);
 
   function choose(bands: string[], current: string[]) {

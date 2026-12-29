@@ -111,9 +111,9 @@ function SystemLog() {
     [index],
   );
   const { state, reload } = useLoad(load);
-  // 読み込み中と失敗のときはページ数が分からないので、次のページへ進ませない。
   const pageCount = state.status === "ok" ? state.data.pageCount : null;
-  const hasNext = pageCount !== null && index + 1 < pageCount;
+  // 最も新しい記録のページ。読み込み中と失敗のときはページ数が分からないので、今のページとみなして進ませない。
+  const lastIndex = pageCount === null ? index : Math.max(0, pageCount - 1);
 
   return (
     <section className="card space-y-3">
@@ -122,7 +122,7 @@ function SystemLog() {
           <h2 className="card-title">動作の記録 (ログ)</h2>
           <p className="muted text-sm">
             Deco が自動で残した記録です
-            (英語)。調子が悪いときに、サポートへの問い合わせなどで役立ちます。
+            (英語)。調子が悪いときに、サポートへの問い合わせなどで役立ちます。古い順に並び、最後のページが最も新しい記録です。
           </p>
         </div>
         <RefreshStatus autoRefresh={false} onRefresh={reload} states={[state]} />
@@ -138,7 +138,7 @@ function SystemLog() {
           )
         }
       </LoadView>
-      <nav aria-label="ログのページ" className="flex items-center justify-between gap-2">
+      <nav aria-label="ログのページ" className="flex flex-wrap items-center justify-between gap-2">
         <button
           className="button"
           disabled={index === 0}
@@ -152,11 +152,19 @@ function SystemLog() {
         </span>
         <button
           className="button"
-          disabled={!hasNext}
+          disabled={index >= lastIndex}
           onClick={() => setIndex(index + 1)}
           type="button"
         >
           次へ →
+        </button>
+        <button
+          className="button max-sm:ml-auto"
+          disabled={index === lastIndex}
+          onClick={() => setIndex(lastIndex)}
+          type="button"
+        >
+          最新へ
         </button>
       </nav>
     </section>

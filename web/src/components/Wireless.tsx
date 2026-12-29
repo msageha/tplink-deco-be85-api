@@ -165,7 +165,7 @@ export function Wireless() {
                   )
                 }
               >
-                <MloBands />
+                <MloBands mloEnabled={wlan.mlo.host?.enable} />
               </BandCard>,
             );
           }

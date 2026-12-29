@@ -11,15 +11,14 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { type Column, DataList } from "@/components/DataList";
 import { ProblemText } from "@/components/ProblemText";
 import { describeProblem, isOutcomeUnknown, type Problem } from "@/lib/errors";
+import { readDuringTask } from "@/lib/readDuringTask";
 import { isRecord } from "@/lib/record";
 import { wait } from "@/lib/wait";
 
 const FULL_PROGRESS = 100;
-// ダウンロードの進み具合を読む間隔と、終わらないとみなすまでの時間。ルーターは処理の合間にも
-// fail や preparing を返すことがあるので、続けて返したときだけ失敗とみなす。
+// ダウンロードの進み具合を読む間隔と、終わらないとみなすまでの時間。
 const POLL_INTERVAL_MS = 3000;
 const DOWNLOAD_GIVE_UP_MS = 600_000;
-const FAILED_READS_TO_GIVE_UP = 5;
 const SECONDS_PER_MINUTE = 60;
 
 const FIRMWARE_TITLE: Column<FirmwareStatus> = {
@@ -65,32 +64,35 @@ type Upgrade =
   /** mayHaveStarted は、ルーターが更新を受け付けたか分からない失敗 (始まったかもしれない) */
   | { status: "failed"; problem: Problem; mayHaveStarted: boolean };
 
-/** `firmware_status/read` の応答。進み具合 (0〜100) か、失敗を表す状態 (null) */
-function downloadProgress(result: unknown): number | null {
+/**
+ * ダウンロードの進み具合 (0〜100) を読む。失敗を表す状態なら失敗する (ルーターは処理の合間にも fail や preparing を返すことが
+ * あるので、1 回の失敗ではダウンロードが失敗したとは決まらない)
+ */
+async function readDownloadProgress(signal: AbortSignal): Promise<number> {
+  const result = await postLuciCloudFirmwareStatusRead({}, { signal });
   const status = isRecord(result) ? result["status"] : undefined;
   const progress = isRecord(result) ? result["download_progress"] : undefined;
   const failing = status === "fail" || status === "preparing" || typeof status !== "string";
-  return failing || typeof progress !== "number" ? null : progress;
+  if (failing || typeof progress !== "number") {
+    throw new Error("firmware download failed");
+  }
+  return progress;
 }
 
 /** ダウンロードが終わるまで待つ。進み具合を onProgress に渡す */
 async function waitForDownload(onProgress: (progress: number) => void, signal: AbortSignal) {
   const deadline = Date.now() + DOWNLOAD_GIVE_UP_MS;
-  let failedReads = 0;
   while (Date.now() < deadline) {
     // 前の結果を見て次に読むかを決めるので、順に待って読む。
     // biome-ignore lint/performance/noAwaitInLoops: 上のとおり、読み直しを並べて送らない
     await wait(POLL_INTERVAL_MS, signal);
-    const progress = downloadProgress(await postLuciCloudFirmwareStatusRead({}, { signal }));
-    failedReads = progress === null ? failedReads + 1 : 0;
-    if (failedReads >= FAILED_READS_TO_GIVE_UP) {
-      throw new Error("firmware download failed");
-    }
-    if (progress !== null) {
-      onProgress(progress);
-      if (progress >= FULL_PROGRESS) {
-        return;
-      }
+    const progress = await readDuringTask(() => readDownloadProgress(signal), {
+      intervalMs: POLL_INTERVAL_MS,
+      signal,
+    });
+    onProgress(progress);
+    if (progress >= FULL_PROGRESS) {
+      return;
     }
   }
   throw new Error("firmware download did not finish within 10 minutes");
