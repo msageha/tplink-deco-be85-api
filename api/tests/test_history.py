@@ -2,6 +2,7 @@
 GET /api/history: /api/metrics を scrape している Prometheus から、ネットワークの状態の推移を読む (README「推移」)。
 
 今から range だけ遡った期間を 360 点前後で返し、各点はその時刻までの点の間隔 (5 分未満なら 5 分) の平均にする。
+点は間隔の倍数の UNIX 時刻に置き、期間は今以前で最も新しい点で終わる。
 各メトリクスは名前で探し、job やラベルによらず 1 本にまとめる (同じ時刻に複数あれば大きい方)。
 Prometheus に値の無い時刻は点を含まない。Prometheus の失敗は 502 / 504 にする (README「エラー」)。
 """
@@ -137,7 +138,9 @@ def test_history_point_is_average_until_its_time(
 
     start = datetime.fromisoformat(history["start"])
     end = datetime.fromisoformat(history["end"])
-    assert requested <= end <= responded
+    step = timedelta(seconds=history["step_seconds"])
+    assert requested - step < end <= responded
+    assert end.timestamp() % history["step_seconds"] == 0
     assert end - start == _RANGES[span]
     points = history["down_kbps"]
     _assert_evenly_covers(history, points=points)
