@@ -344,9 +344,13 @@ Wi-Fi の書き込み (`/api/wireless`・`/api/wireless/config`) は、Deco ア�
 guest の書き込みを HTTP 500 で落とすので、`/api/luci/wireless/wlan/write` ではなく
 `/api/app/wireless/wlan/write` を使ってください。
 読み取り (`GET /api/wireless`) は luci の `admin/wireless?form=wlan` の設定を返し、`ssid` / `password` は平文に戻します
-(UTF-8 として読めない値は `null`)。luci が返さない band の host / guest の `encryption_mode` / `enable_wpa3` /
-`host_isolation` (guest) は TMP の `wireless/wlan/read` から、MLO の `encryption_mode` は TMP の
-`wireless/mlo_network/read` から読んで足すので、読み取りにも TMP の設定が要ります。
+(UTF-8 として読めない値は `null`)。luci が返さない次の値は TMP から読んで足すので、読み取りにも TMP の設定が要ります。
+
+- band の host / guest の `encryption_mode` / `enable_wpa3` と、guest の `host_isolation` / `is_separate` /
+  `access_duration` / `remain_time` (`access_duration` の残りの秒数) / `bandwidth_limit`: `wireless/wlan/read` から。
+  `is_separate` より後の値はルーターが返したままで、数値が文字列のことがあります。
+- MLO の host の `encryption_mode` / `band` (使う帯域) / `band_list` (選べる帯域の組み合わせ): `wireless/mlo_network/read` から。
+
 書き込みには TMP の設定 (`TPLINK_EMAIL`) が要り、失敗したときの status と、書き込みの直後や
 ルーターが接続を切った直後に 504 になりうることは、`/api/app/...` と同じです (後述)。
 
@@ -373,7 +377,7 @@ curl -X POST http://127.0.0.1:8000/api/wireless/config \
 
 > Wi-Fi 設定の変更は接続中クライアントに一時的な影響があります。`settings` は未知フィールドを
 > 拒否 (`extra="forbid"`) し、最低 1 項目の指定が必須です。設定値は `GET /api/wireless` の構造
-> (`band.host` / `band.guest`) に対応します。`access_duration` と `bandwidth_limit` は `/api/app/wireless/wlan/read` の guest で読めます。
+> (`band.host` / `band.guest`) に対応します。
 
 ### システムログ `/api/system/log`
 

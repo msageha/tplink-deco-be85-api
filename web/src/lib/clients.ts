@@ -10,12 +10,17 @@ export function loadClients(signal: AbortSignal): Promise<ClientDevice[]> {
  * つながっている機器が無ければ、名前の分かる機器を見る。
  */
 export function deviceNames(clients: ClientDevice[]): Map<string, string> {
-  const owners = new Map<string, ClientDevice>();
-  for (const client of clients) {
-    const owner = client.ip ? owners.get(client.ip) : undefined;
-    if (client.ip && (client.online === true || !(owner?.online === true || owner?.name))) {
-      owners.set(client.ip, client);
+  const names = new Map<string, string>();
+  // つながっている機器を後に見て、切れた機器から引いた名前を置き換える (名前が分からなければ消す)。
+  const connectedLast = clients.toSorted(
+    (a, b) => Number(a.online === true) - Number(b.online === true),
+  );
+  for (const { ip, name, online } of connectedLast) {
+    if (ip && name) {
+      names.set(ip, name);
+    } else if (ip && online) {
+      names.delete(ip);
     }
   }
-  return new Map([...owners].flatMap(([ip, { name }]) => (name ? [[ip, name] as const] : [])));
+  return names;
 }

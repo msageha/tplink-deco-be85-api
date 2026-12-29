@@ -5,9 +5,8 @@ import { LoadView } from "@/components/LoadView";
 import { ProblemText } from "@/components/ProblemText";
 import { RefreshStatus } from "@/components/RefreshStatus";
 import { describeProblem, isOutcomeUnknown, type Problem } from "@/lib/errors";
-import { readDuringTask } from "@/lib/readDuringTask";
+import { pollTask } from "@/lib/pollTask";
 import { useLoad } from "@/lib/useLoad";
-import { wait } from "@/lib/wait";
 
 const KBPS_PER_MBPS = 1000;
 const MS_PER_SECOND = 1000;
@@ -52,22 +51,21 @@ async function runSpeedTest(signal: AbortSignal) {
     }
   }
   const deadline = Date.now() + GIVE_UP_MS;
-  while (Date.now() < deadline) {
-    // 前の結果を見て次に読むかを決めるので、順に待って読む。
-    // biome-ignore lint/performance/noAwaitInLoops: 上のとおり、読み直しを並べて送らない
-    await wait(POLL_INTERVAL_MS, signal);
-    const result = await readDuringTask(() => getDeviceSpeedtest({ signal }), {
-      intervalMs: POLL_INTERVAL_MS,
-      signal,
-    });
+  const polled = pollTask(() => getDeviceSpeedtest({ signal }), {
+    intervalMs: POLL_INTERVAL_MS,
+    signal,
+  });
+  for await (const result of polled) {
     if (result.status === "fail") {
       throw new Error("the router reported the speed test as failed");
     }
     if (finishedAfter(result, before)) {
       return;
     }
+    if (Date.now() >= deadline) {
+      throw new Error("no new speed test result within 5 minutes");
+    }
   }
-  throw new Error("no new speed test result within 5 minutes");
 }
 
 function SpeedTestResult({ result }: { result: SpeedTest }) {
@@ -147,7 +145,7 @@ export function SpeedTestCard() {
       </div>
       {run.status === "failed" ? (
         <div className="text-red-800 text-sm dark:text-red-200" role="alert">
-          <p className="font-semibold">測定できませんでした。</p>
+          <p className="font-semibold">測定できなかったか、結果を読めませんでした。</p>
           <ProblemText problem={run.problem} />
         </div>
       ) : null}

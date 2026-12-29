@@ -11,9 +11,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { type Column, DataList } from "@/components/DataList";
 import { ProblemText } from "@/components/ProblemText";
 import { describeProblem, isOutcomeUnknown, type Problem } from "@/lib/errors";
-import { readDuringTask } from "@/lib/readDuringTask";
+import { pollTask } from "@/lib/pollTask";
 import { isRecord } from "@/lib/record";
-import { wait } from "@/lib/wait";
 
 const FULL_PROGRESS = 100;
 // ダウンロードの進み具合を読む間隔と、終わらないとみなすまでの時間。
@@ -82,20 +81,19 @@ async function readDownloadProgress(signal: AbortSignal): Promise<number> {
 /** ダウンロードが終わるまで待つ。進み具合を onProgress に渡す */
 async function waitForDownload(onProgress: (progress: number) => void, signal: AbortSignal) {
   const deadline = Date.now() + DOWNLOAD_GIVE_UP_MS;
-  while (Date.now() < deadline) {
-    // 前の結果を見て次に読むかを決めるので、順に待って読む。
-    // biome-ignore lint/performance/noAwaitInLoops: 上のとおり、読み直しを並べて送らない
-    await wait(POLL_INTERVAL_MS, signal);
-    const progress = await readDuringTask(() => readDownloadProgress(signal), {
-      intervalMs: POLL_INTERVAL_MS,
-      signal,
-    });
+  const polled = pollTask(() => readDownloadProgress(signal), {
+    intervalMs: POLL_INTERVAL_MS,
+    signal,
+  });
+  for await (const progress of polled) {
     onProgress(progress);
     if (progress >= FULL_PROGRESS) {
       return;
     }
+    if (Date.now() >= deadline) {
+      throw new Error("firmware download did not finish within 10 minutes");
+    }
   }
-  throw new Error("firmware download did not finish within 10 minutes");
 }
 
 function upgradeSeconds(result: unknown): number | null {

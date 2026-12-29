@@ -264,17 +264,22 @@ function LeafControl({
   };
   if (Array.isArray(value)) {
     // 配列は、要素の一部だけを送るとルーターが残りを消しうるので、全体を JSON で書き換えさせる。
-    // object の配列は JSON では読みにくいので、表も並べて出す。
-    return (
+    const textarea = (
+      <textarea
+        {...common}
+        aria-label={`${label} (JSON)`}
+        className="field h-28 w-full scroll-mb-40 font-mono text-sm sm:scroll-mb-20"
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+    // object の配列は表で見せ、表で伏せたパスワード・鍵も書く JSON は、開いたときだけ出す。
+    return value.length > 0 && value.every(isRecord) ? (
       <div className="space-y-2">
-        {value.length > 0 && value.every(isRecord) ? <ArrayView items={value} /> : null}
-        <textarea
-          {...common}
-          aria-label={`${label} (JSON)`}
-          className="field h-28 w-full scroll-mb-40 font-mono text-sm sm:scroll-mb-20"
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <ArrayView items={value} />
+        <Details summary="JSON で書き換える">{textarea}</Details>
       </div>
+    ) : (
+      textarea
     );
   }
   return (

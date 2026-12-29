@@ -165,7 +165,7 @@ export function Wireless() {
                   )
                 }
               >
-                <MloBands mloEnabled={wlan.mlo.host?.enable} />
+                {wlan.mlo.host ? <MloBands current={wlan.mlo.host} onWrite={request} /> : null}
               </BandCard>,
             );
           }
@@ -182,9 +182,15 @@ export function Wireless() {
           );
         }}
       </LoadView>
-      {/* ゲスト Wi-Fi の使わせ方と WPS は、Wi-Fi の設定と別の API で読むので、読めなくても上の表示を妨げない */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <GuestLimits />
+        {state.status === "ok" ? (
+          <GuestLimits
+            onWrite={request}
+            reload={reload}
+            updatedAt={state.updatedAt}
+            wlan={state.data}
+          />
+        ) : null}
         <WpsCard />
       </div>
       {dialog}

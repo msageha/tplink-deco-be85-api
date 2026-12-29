@@ -62,6 +62,11 @@ function PortForwardingRules() {
   const names =
     clients.state.status === "ok" ? deviceNames(clients.state.data) : new Map<string, string>();
 
+  function reloadAll() {
+    rules.reload();
+    clients.reload();
+  }
+
   function device(ip: string): string {
     const name = names.get(ip);
     return name === undefined ? ip : `${name} (${ip})`;
@@ -140,14 +145,11 @@ function PortForwardingRules() {
         </div>
         <RefreshStatus
           autoRefresh={false}
-          onRefresh={() => {
-            rules.reload();
-            clients.reload();
-          }}
+          onRefresh={reloadAll}
           states={[rules.state, clients.state]}
         />
       </div>
-      <LoadView onRetry={rules.reload} state={rules.state}>
+      <LoadView onRetry={reloadAll} state={rules.state}>
         {({ rules: list, maxCount }) => (
           <div className="space-y-2">
             <DataList

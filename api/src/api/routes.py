@@ -404,8 +404,18 @@ async def network_ddns(service: Service) -> dict[str, Any]:
 # luci の Wi-Fi の設定が持たず、Deco アプリの経路 (TMP) だけが返す、band の host / guest の設定。
 _TMP_ONLY_WIFI_FIELDS = {
     WifiNetwork.host: ("encryption_mode", "enable_wpa3"),
-    WifiNetwork.guest: ("encryption_mode", "enable_wpa3", "host_isolation"),
+    WifiNetwork.guest: (
+        "encryption_mode",
+        "enable_wpa3",
+        "host_isolation",
+        "is_separate",
+        "access_duration",
+        "remain_time",
+        "bandwidth_limit",
+    ),
 }
+# TMP の MLO 専用の read だけが返す、MLO の host の設定。
+_TMP_ONLY_MLO_FIELDS = ("encryption_mode", "band", "band_list")
 
 
 @router.get("/wireless", tags=["wireless"])
@@ -413,7 +423,8 @@ async def wireless_get(*, service: Service, tmp: TmpService) -> WirelessConfig:
     """
     Wi-Fi 設定 (band ごとの host / guest と、MLO・IoT の Wi-Fi)。ssid / password は平文で返す。
 
-    設定の名前は `POST /api/wireless/config` の settings と同じ。
+    `POST /api/wireless/config` の settings で書ける設定は、同じ名前で返す。guest の `is_separate`・
+    `access_duration`・`remain_time`・`bandwidth_limit` は、ルーターが返した値のまま返す (数値が文字列のことがある)。
     """
     wlan = await service.run(service.client.get_wlan)
     tmp_wlan = await tmp.run(tmp.client.get_wlan)
@@ -425,13 +436,13 @@ async def wireless_get(*, service: Service, tmp: TmpService) -> WirelessConfig:
                 cast("dict[str, Any]", settings).update(
                     {field: source[field] for field in fields if field in source}
                 )
-    # MLO の暗号化方式は luci にも TMP の wlan の read にも無く、MLO 専用の read だけが返す。
     # MLO の無い機器で TMP を余計に呼ばないよう、luci が MLO の Wi-Fi を返したときだけ読む。
     mlo_host = _object(wlan.get("mlo")).get(WifiNetwork.host)
     if isinstance(mlo_host, dict):
         mlo = _object((await tmp.run(tmp.client.get_mlo_network)).get("mlo"))
-        if "encryption_mode" in mlo:
-            cast("dict[str, Any]", mlo_host)["encryption_mode"] = mlo["encryption_mode"]
+        cast("dict[str, Any]", mlo_host).update(
+            {field: mlo[field] for field in _TMP_ONLY_MLO_FIELDS if field in mlo}
+        )
     return WirelessConfig.model_validate(wlan)
 
 
